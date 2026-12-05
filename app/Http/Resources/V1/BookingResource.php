@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Http\Resources\V1;
+
+use App\Enums\BookingStatusEnum;
+use App\Enums\CashPaymentStatusEnum;
+use App\Services\CodeGenerator;
+use App\Support\ApiFormat as F;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * Contract §3.12 Booking.
+ */
+class BookingResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        $pendingCash = null;
+        if ($this->status === BookingStatusEnum::CASH_CONFIRMED) {
+            $payment     = $this->payments->where('status', CashPaymentStatusEnum::PENDING)->sortByDesc('id')->first();
+            $pendingCash = F::money($payment?->amount_received ?? $payment?->amount ?? $this->price);
+        }
+
+        return [
+            'id'                  => $this->id,
+            'code'                => $this->code,
+            'qr_payload'          => CodeGenerator::qrPayload('booking', $this->id),
+            'gym_id'              => $this->gym_id,
+            'gym_name'            => $this->gym?->translated('name'),
+            'service_id'          => $this->gym_service_id,
+            'service_name'        => $this->gymOffer?->title ?? $this->gymService?->displayName(),
+            'window'              => $this->tier?->value,
+            'date'                => F::date($this->booking_date),
+            'from'                => F::time($this->window_starts_at),
+            'to'                  => F::time($this->window_ends_at),
+            'amount'              => F::money($this->price),
+            'status'              => $this->status === BookingStatusEnum::EXPIRED ? BookingStatusEnum::CANCELLED->value : $this->status->value,
+            'pending_cash_amount' => $pendingCash,
+            'booked_at'           => F::timestamp($this->created_at),
+            'checked_in_at'       => F::timestamp($this->checked_in_at),
+            'cash_confirmed_at'   => F::timestamp($this->cash_confirmed_at),
+            'is_reviewed'         => $this->relationLoaded('review') ? (bool) $this->review : $this->review()->exists(),
+        ];
+    }
+}

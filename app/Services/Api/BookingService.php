@@ -1,0 +1,258 @@
+<?php
+
+namespace App\Services\Api;
+
+use App\Enums\BookingStatusEnum;
+use App\Enums\SubscriptionStatusEnum;
+use App\Exceptions\BusinessException;
+use App\Models\Booking;
+use App\Models\GymOffer;
+use App\Models\GymService;
+use App\Models\NegotiationOffer;
+use App\Models\PriceTier;
+use App\Models\Subscription;
+use App\Models\User;
+use App\Services\CodeGenerator;
+use App\Services\CommissionService;
+use App\Services\GymRules;
+use App\Services\Notifier;
+use App\Support\GymFacts;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Trainee books a service for today or tomorrow (gym time zone) in one of its three price
+ * windows and pays cash in the gym. Booking a monthly / quarterly service also creates the
+ * plan, activated at the reception's confirmation. Cancelling before entry is free.
+ *
+ * Capacity model: `daily_capacity` (gym_services.max_attendance) caps one service per day,
+ * across its windows; every window of the day shows the same `spots_left`.
+ */
+class BookingService
+{
+    /** Statuses that still hold a place. */
+    private const HOLDING = [
+        BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN, BookingStatusEnum::CASH_CONFIRMED, BookingStatusEnum::COMPLETED,
+    ];
+
+    public function __construct(
+        private GymRules $rules,
+        private CommissionService $commission,
+    ) {}
+
+    /**
+     * upcoming = booked | checked_in | cash_confirmed (date ascending); past = the rest (descending).
+     */
+    public function list(User $trainee, ?string $scope, int $perPage)
+    {
+        $active = [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN, BookingStatusEnum::CASH_CONFIRMED];
+
+        $query = $trainee->bookings()->with(self::relations());
+
+        if ($scope === 'upcoming') {
+            $query->whereIn('status', $active)->orderBy('booking_date')->orderBy('window_starts_at')->orderBy('id');
+        } elseif ($scope === 'past') {
+            $query->whereNotIn('status', $active)->orderByDesc('booking_date')->orderByDesc('id');
+        } else {
+            $query->orderByDesc('booking_date')->orderByDesc('id');
+        }
+
+        return $query->paginate($perPage);
+    }
+
+    public static function relations(): array
+    {
+        return ['gym', 'gymService.service', 'gymOffer', 'review', 'payments'];
+    }
+
+    /**
+     * Places taken on a service for a day (all windows).
+     */
+    public function bookedOn(GymService $service, string $date): int
+    {
+        return Booking::where('gym_service_id', $service->id)
+            ->whereDate('booking_date', $date)
+            ->whereIn('status', self::HOLDING)
+            ->count();
+    }
+
+    /**
+     * WindowPrice[] of a service for a day, with spots_left (<= 0 = full).
+     */
+    public function availability(GymService $service, string $date): array
+    {
+        $this->bookableDate($date);
+        $spots = $service->max_attendance ? $service->max_attendance - $this->bookedOn($service, $date) : 999;
+
+        return GymFacts::windows($service, max(0, $spots), true);
+    }
+
+    /**
+     * @param float|null $negotiatedPrice set only by an accepted negotiation (same transaction)
+     */
+    public function create(User $trainee, array $data, ?float $negotiatedPrice = null, ?NegotiationOffer $negotiation = null): Booking
+    {
+        $created = false;
+
+        $booking = DB::transaction(function () use ($trainee, $data, $negotiatedPrice, $negotiation, &$created) {
+            $service = GymService::with(['gym', 'service', 'priceTiers'])->whereKey($data['service_id'])->lockForUpdate()->first();
+            if (! $service || $service->gym_id !== (int) $data['gym_id'] || ! $service->isAvailable()) {
+                throw BusinessException::notFound(__('Service not found.'));
+            }
+
+            $gym = $service->gym;
+            $this->rules->assertAcceptsTrainees($gym);
+
+            $date = $this->bookableDate($data['date']);
+            $tier = $service->tier($data['window']);
+            if (! $tier) {
+                throw BusinessException::field('window', __('This window is not sold for this service.'));
+            }
+
+            $now = GymFacts::now();
+            if ($date->isSameDay($now) && $tier->starts_at <= $tier->ends_at && $tier->ends_at <= $now->format('H:i:s')) {
+                throw BusinessException::field('window', __('This window has already ended today — book it for tomorrow.'));
+            }
+
+            // A quick manual double-submit returns the booking already made
+            $existing = Booking::where('trainee_id', $trainee->id)->where('gym_service_id', $service->id)
+                ->whereDate('booking_date', $date)->where('status', BookingStatusEnum::BOOKED)->first();
+            if ($existing && $negotiatedPrice === null) {
+                if ($existing->tier === $tier->tier) {
+                    return $existing;
+                }
+                throw new BusinessException(__('You already booked this service for that day.'));
+            }
+
+            if ($service->max_attendance && $this->bookedOn($service, $date->toDateString()) >= $service->max_attendance) {
+                throw new BusinessException(__('This window is full — pick another one.'));
+            }
+
+            $price = $service->finalPrice($tier->tier);
+            $offer = null;
+            if (! empty($data['offer_id'])) {
+                $offer = GymOffer::running()->where('gym_id', $gym->id)->find($data['offer_id']);
+                if (! $offer || ! $offer->services()->whereKey($service->id)->exists()) {
+                    throw BusinessException::field('offer_id', __('This offer is no longer available.'));
+                }
+                $price = (float) $offer->price;
+            }
+            if ($negotiatedPrice !== null) {
+                $price = $negotiatedPrice;
+            }
+
+            $subscription = $service->isSubscription() ? $this->openSubscription($trainee, $service, $tier, $price) : null;
+
+            $booking = new Booking([
+                'code'                 => CodeGenerator::unique('bookings', 'code', 4, 'GD-'),
+                'trainee_id'           => $trainee->id,
+                'gym_id'               => $gym->id,
+                'branch_id'            => $data['branch_id'] ?? $gym->mainBranch?->id,
+                'gym_service_id'       => $service->id,
+                'gym_offer_id'         => $offer?->id,
+                'negotiation_offer_id' => $negotiation?->id,
+                'subscription_id'      => $subscription?->id,
+                'booking_date'         => $date->toDateString(),
+                'tier'                 => $tier->tier,
+                'window_starts_at'     => $tier->starts_at,
+                'window_ends_at'       => $tier->ends_at,
+                'price'                => $price,
+                'status'               => BookingStatusEnum::BOOKED,
+            ]);
+
+            $this->rules->assertCanCoverCommission($gym, $this->commission->amount($price, $this->commission->rateFor($booking->setRelation('gymService', $service))));
+            $booking->save();
+            $negotiation?->update(['used_at' => now()]);
+            $created = true;
+
+            return $booking;
+        });
+
+        if ($created) {
+            Notifier::send($booking->gym->owner, 'new_booking', [
+                'trainee' => $trainee->name,
+                'date'    => $booking->booking_date->toDateString(),
+            ], ['booking_id' => $booking->id, 'for_owner' => true]);
+        }
+
+        return $booking->load(self::relations());
+    }
+
+    /**
+     * Free cancellation any time before entering the gym (nothing was paid in advance).
+     */
+    public function cancel(User $trainee, Booking $booking): Booking
+    {
+        $this->assertOwner($trainee, $booking);
+
+        DB::transaction(function () use ($booking) {
+            $booking = Booking::whereKey($booking->id)->lockForUpdate()->first();
+            if ($booking->status !== BookingStatusEnum::BOOKED) {
+                throw new BusinessException(__("You can't cancel after you've checked in."));
+            }
+
+            $booking->update(['status' => BookingStatusEnum::CANCELLED, 'cancelled_at' => now()]);
+            $booking->subscription?->update(['status' => SubscriptionStatusEnum::CANCELLED]);
+
+            if ($booking->negotiation_offer_id) {
+                NegotiationOffer::whereKey($booking->negotiation_offer_id)->update(['used_at' => null]);
+            }
+        });
+
+        Notifier::send($booking->gym->owner, 'booking_cancelled', [
+            'trainee' => $trainee->name,
+            'date'    => $booking->booking_date->toDateString(),
+        ], ['booking_id' => $booking->id, 'for_owner' => true]);
+
+        return $booking->fresh(self::relations());
+    }
+
+    /**
+     * Another trainee's booking is reported as not found.
+     */
+    public function assertOwner(User $trainee, Booking $booking): void
+    {
+        if ($booking->trainee_id !== $trainee->id) {
+            throw BusinessException::notFound(__('Booking not found.'));
+        }
+    }
+
+    /**
+     * Today or tomorrow in the gyms' time zone, else 422 on `date`.
+     */
+    public function bookableDate(string $date): Carbon
+    {
+        $day   = Carbon::parse($date, GymFacts::tz())->startOfDay();
+        $today = GymFacts::now()->startOfDay();
+
+        if (! $day->isSameDay($today) && ! $day->isSameDay($today->copy()->addDay())) {
+            throw BusinessException::field('date', __('You can book for today or tomorrow only.'));
+        }
+
+        return $day;
+    }
+
+    private function openSubscription(User $trainee, GymService $service, PriceTier $tier, float $price): Subscription
+    {
+        $hasOpen = Subscription::where('trainee_id', $trainee->id)->where('gym_id', $service->gym_id)
+            ->where(fn ($q) => $q->where('status', SubscriptionStatusEnum::PENDING_PAYMENT)
+                ->orWhere(fn ($q) => $q->where('status', SubscriptionStatusEnum::ACTIVE)->where('ends_at', '>', now())))
+            ->exists();
+        if ($hasOpen) {
+            throw new BusinessException(__('You already have a plan at this gym.'));
+        }
+
+        return Subscription::create([
+            'trainee_id'           => $trainee->id,
+            'gym_id'               => $service->gym_id,
+            'subscription_plan_id' => $service->id,
+            'type'                 => $service->kind->value,
+            'duration_days'        => $service->duration_days,
+            'tier'                 => $tier->tier,
+            'window_starts_at'     => $tier->starts_at,
+            'window_ends_at'       => $tier->ends_at,
+            'price'                => $price,
+            'status'               => SubscriptionStatusEnum::PENDING_PAYMENT,
+        ]);
+    }
+}

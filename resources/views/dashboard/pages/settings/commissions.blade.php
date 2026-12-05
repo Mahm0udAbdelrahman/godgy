@@ -1,0 +1,164 @@
+{{--
+    A4 · Commissions, packages & fees (GODGY admin template)
+    route: Admin.settings.commissions          GET
+    form:  Admin.settings.commissions.update   PUT → redirect back with('status')
+    Controller passes: $values (all settings), $services (Service catalog), $packages (TopupPackage)
+    Field names: rates[<service id>] · packages[<id>][name_ar|name_en|price|credit] · setting keys by name
+--}}
+@extends('dashboard.layouts.app')
+
+@section('title', __('Commissions, packages & fees'))
+@section('subtitle', __('Rates apply to every gym without exception and are deducted from the owner’s package'))
+
+@section('topbar-actions')
+    <a class="g-btn g-btn--ghost" href="{{ route('Admin.settings.index') }}">
+        @include('dashboard.partials.icon', ['name' => 'settings'])
+        {{ __('All settings') }}
+    </a>
+@endsection
+
+@section('content')
+    @php
+        $pct = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
+        $num = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
+        $canRates = auth()->user()->can('services-update');
+        $canPackages = auth()->user()->can('topup_packages-update');
+        $canSave = auth()->user()->can('settings-update');
+    @endphp
+
+    @if ($errors->any())
+        <div class="g-notice g-notice--warn" role="alert">
+            @include('dashboard.partials.icon', ['name' => 'warning'])
+            <div>
+                <strong>{{ __('Some values need fixing before they can be saved:') }}</strong>
+                <ul style="margin:4px 0 0;padding-inline-start:18px">
+                    @foreach ($errors->all() as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        </div>
+    @endif
+
+    <form method="POST" action="{{ route('Admin.settings.commissions.update') }}" data-warn-unsaved>
+        @csrf
+        @method('PUT')
+
+        <div class="g-split g-split--settings">
+            <div class="g-stack">
+                <section class="g-panel g-panel--flush" aria-labelledby="rates-title">
+                    <div class="g-panel__head">
+                        <div>
+                            <h2 class="g-h2" id="rates-title">{{ __('Commission rate per service') }}</h2>
+                            <div class="g-sub">{{ __('Deducted automatically on each confirmed operation') }}</div>
+                        </div>
+                    </div>
+                    @foreach ($services as $s)
+                        <div class="g-setting">
+                            <div class="g-setting__text">
+                                <label class="g-setting__name" for="rate-{{ $s->id }}">{{ $s->name_ar }} <span class="g-muted" style="font-weight:500">· {{ $s->name_en }}</span></label>
+                                <div class="g-setting__note">{{ $s->kind->label() }}@unless ($s->is_visible) · {{ __('Hidden') }}@endunless</div>
+                            </div>
+                            <span class="g-unit {{ $canRates ? '' : 'is-locked' }}">
+                                <input id="rate-{{ $s->id }}" name="rates[{{ $s->id }}]" type="number" inputmode="decimal" min="0" max="100" step="0.5"
+                                       value="{{ old('rates.'.$s->id, $pct($s->commission_rate)) }}" @unless ($canRates) readonly aria-readonly="true" @endunless>
+                                <span>%</span>
+                            </span>
+                        </div>
+                    @endforeach
+                </section>
+
+                <section class="g-panel g-panel--flush" aria-labelledby="fees-title">
+                    <div class="g-panel__head"><h2 class="g-h2" id="fees-title">{{ __('Freeze & resale fees') }}</h2></div>
+                    @foreach ([
+                        ['freeze_fee_rate', __('Freeze fee'), __('Share of the daily price charged per frozen day')],
+                        ['freeze_platform_share', __('Freeze · platform share'), __('Platform part of the freeze fee')],
+                        ['sale_seller_fee_rate', __('Resale · seller fee'), __('Deducted from the seller’s share')],
+                        ['sale_buyer_fee_rate', __('Resale · buyer fee'), __('Added on top of the sale price')],
+                    ] as [$key, $label, $note])
+                        <div class="g-setting">
+                            <div class="g-setting__text">
+                                <label class="g-setting__name" for="{{ $key }}">{{ $label }}</label>
+                                <div class="g-setting__note">{{ $note }}</div>
+                            </div>
+                            <span class="g-unit"><input id="{{ $key }}" name="{{ $key }}" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="{{ old($key, $pct($values[$key])) }}"><span>%</span></span>
+                        </div>
+                    @endforeach
+                </section>
+            </div>
+
+            <div class="g-stack">
+                <section class="g-panel" aria-labelledby="packages-title">
+                    <div class="g-panel__head">
+                        <h2 class="g-h2" id="packages-title">{{ __('Top-up packages') }}</h2>
+                        @can('topup_packages-index')
+                            <a href="{{ route('Admin.topup_packages.index') }}">{{ __('Manage') }}</a>
+                        @endcan
+                    </div>
+                    <div class="g-panel__body g-stack">
+                        @forelse ($packages as $p)
+                            <fieldset class="g-grid g-grid--2" style="gap:10px;border:0;padding:0;margin:0" @disabled(! $canPackages)>
+                                <label class="g-field">{{ __('Name (Arabic)') }} @unless ($p->is_active)<span class="g-tag g-tag--danger">{{ __('Disabled') }}</span>@endunless
+                                    <input class="g-input" name="packages[{{ $p->id }}][name_ar]" dir="rtl" lang="ar" value="{{ old('packages.'.$p->id.'.name_ar', $p->name_ar) }}" required>
+                                </label>
+                                <label class="g-field">{{ __('Name (English)') }}
+                                    <input class="g-input" name="packages[{{ $p->id }}][name_en]" dir="ltr" lang="en" value="{{ old('packages.'.$p->id.'.name_en', $p->name_en) }}" required>
+                                </label>
+                                <label class="g-field">{{ __('Price (EGP)') }}
+                                    <input class="g-input g-ltr" name="packages[{{ $p->id }}][price]" type="number" min="1" step="0.01" value="{{ old('packages.'.$p->id.'.price', $num($p->price)) }}" required>
+                                </label>
+                                <label class="g-field">{{ __('Credit added (EGP)') }}
+                                    <input class="g-input g-ltr" name="packages[{{ $p->id }}][credit]" type="number" min="1" step="0.01" value="{{ old('packages.'.$p->id.'.credit', $num($p->credit)) }}" required>
+                                </label>
+                            </fieldset>
+                            @unless ($loop->last)<hr style="margin:0">@endunless
+                        @empty
+                            <p class="g-muted" style="margin:0">{{ __('No packages yet.') }}</p>
+                        @endforelse
+                        <div class="g-grid g-grid--2" style="gap:10px">
+                            <label class="g-field">{{ __('Low-balance alert at (EGP)') }}
+                                <input class="g-input g-ltr" name="low_balance_threshold" type="number" min="0" step="1" value="{{ old('low_balance_threshold', $num($values['low_balance_threshold'])) }}">
+                            </label>
+                            <label class="g-field">{{ __('Repeat the alert every (hours)') }}
+                                <input class="g-input g-ltr" name="low_balance_repeat_hours" type="number" min="1" max="168" step="1" value="{{ old('low_balance_repeat_hours', $values['low_balance_repeat_hours']) }}">
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="g-panel" aria-labelledby="marketing-title">
+                    <div class="g-panel__head"><h2 class="g-h2" id="marketing-title">{{ __('Marketing & ads') }}</h2></div>
+                    <div class="g-panel__body g-stack">
+                        <label class="g-setting" style="padding:0;border:0;min-height:0">
+                            <span class="g-setting__text">
+                                <span class="g-setting__name" style="display:block">{{ __('Paid posting') }}</span>
+                                <span class="g-setting__note" style="display:block">{{ __('Turn off to make posting free for everyone') }}</span>
+                            </span>
+                            <input type="hidden" name="marketing_paid" value="0">
+                            <input type="checkbox" role="switch" class="g-switch" name="marketing_paid" value="1" @checked(old('marketing_paid', $values['marketing_paid']))>
+                        </label>
+                        <div class="g-grid g-grid--2" style="gap:10px">
+                            <label class="g-field">{{ __('Marketing ad fee (EGP)') }}
+                                <input class="g-input g-ltr" name="marketing_fee" type="number" min="0" step="1" value="{{ old('marketing_fee', $num($values['marketing_fee'])) }}">
+                            </label>
+                            <label class="g-field">{{ __('Offer publishing fee (EGP)') }}
+                                <input class="g-input g-ltr" name="offer_publishing_fee" type="number" min="0" step="1" value="{{ old('offer_publishing_fee', $num($values['offer_publishing_fee'])) }}">
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="g-notice g-notice--info">
+                    @include('dashboard.partials.icon', ['name' => 'info'])
+                    <span>{{ __('New rates apply to operations confirmed after you save. Past operations keep the rate they were charged at.') }}</span>
+                </div>
+
+                @if ($canSave)
+                    <div style="display:flex;justify-content:flex-end">
+                        <button type="submit" class="g-btn g-btn--primary">{{ __('Save changes') }}</button>
+                    </div>
+                @endif
+            </div>
+        </div>
+    </form>
+@endsection

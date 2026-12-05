@@ -1,0 +1,71 @@
+# GODGY API v1: backend decisions
+
+The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CONTRACT.md`
+(v1, 2026-12-04). This file records how the backend answers the contract's
+"⚠️ Decision needed" and open questions. Change the code and this file together.
+
+## Access (§6)
+
+| Question | Decision |
+|---|---|
+| A gym the account does not work on | `404 "Gym not found."` (same as the demo). `403` is kept for missing permissions and owner-only actions. |
+| Trainee on `/owner/*` | `403 "This is for gym owners and their staff."` |
+| Which permission covers `booking` / `subscription` requests | `confirm_freeze_resale` covers the whole pending-requests queue. |
+| Wallet GETs for staff | `GET /owner/wallet` and `/owner/packages`: any staff member (the Package tab is always shown). Top-ups, ledger and export need `top_up_package`. |
+| Staff limited to their branch? | No. Staff can pick any branch of their gym, as the app allows. |
+| One balance for an owner with several gyms | Yes. The wallet is per owner account. |
+
+## Gym onboarding and services
+
+| Question | Decision |
+|---|---|
+| Submit replaces the service list (new ids)? | No. Sent services are matched to existing ones by template + name, so ids that bookings, plans and offers reference stay valid. Existing services that were not sent are **paused** (`is_active = false`), never deleted. |
+| Staff added with a permission list vs the role default | The form's `permissions` win when sent. When the key is absent, the gym's saved role default is used. Default reception role = `confirm_entry_cash` + `confirm_freeze_resale`. |
+| Marketing ad `category` | Optional. Defaults to `other` (the app never sends it today). |
+| Photo limits | Up to 12 per gym; jpeg/png/webp up to 8 MB each. |
+
+## Reception and money (§8.4, §9)
+
+| Question | Decision |
+|---|---|
+| Confirm idempotency | Idempotent per booking. A repeat of a confirmation that already went through answers `200` with the same `EntryConfirmation`, so the client's persistent retry is safe. |
+| Confirm when the package cannot cover the commission | Allowed. The commission is debited at confirm time and the balance may go negative. New bookings are refused (`409 "This gym can't take new bookings right now."`) while the balance can't cover a commission. |
+| Commission timing | Taken when reception confirms the cash. A trainee **dispute** refunds it to the package. Approval moves no money. |
+| Ledger types | The real type is stored (`entry`, `service`, `subscription`, `freeze`, `sale`, `ad_fee`, `offer_fee`, `top_up`, `commission`). |
+| QR payload | A signed `CodeGenerator` QR is decoded. Anything else is treated as the booking code. A bare booking id is never trusted. |
+| What a `booking`-type pending request is | Legacy only (older reception flow). Confirming it collects the booked price in cash and takes the commission. New entries go through reception. |
+| `advance` without `current_step` | The step is read and advanced under a row lock, so one call moves exactly one step. The app sends no expected step today. |
+
+## Trainee plans (§4.9)
+
+| Question | Decision |
+|---|---|
+| Freeze request effect | Asking for a freeze does **not** extend `ends_at` (unlike the demo). The extension happens when the gym confirms the fee. |
+| Ending a running freeze early | The freeze stays used and nothing is refunded. The unused frozen days are **taken back** from `ends_at`. |
+| Withdrawing a pending freeze | The freeze is cancelled, the one freeze is free again, and the owner's pending request is deleted (later `GET` → `404`). |
+| Freeze fee | `ceil(price ÷ duration_days × freeze_fee_rate × days)`; days 1–30. |
+| Resale | The seller lists at 1 … plan price. A buyer's offer is accepted automatically at ≥ 90 % of the seller's price (admin setting). Buyer fee 5 %, seller fee 3 % (admin settings). |
+
+## Sign-in security
+
+| Question | Decision |
+|---|---|
+| Token lifetime | Sanctum tokens expire after 60 days (`SANCTUM_EXPIRATION`, minutes). The app gets `401` and must sign in again. |
+| Google sign-in | Refused (`403 "Google sign-in is not available right now."`) while `GOOGLE_CLIENT_IDS` is empty; a token issued to another client id → `422` on `id_token`. |
+| Wrong OTP codes | 5 wrong codes per phone lock verification for 15 minutes, even if a new code is requested: `422` on `code`, "Too many wrong codes. Try again in :minutes minutes." |
+| Ledger export URL | Random file name, deleted after 24 hours: the app must download it right away. |
+
+## Formats
+
+- Rates are stored as percentages in settings and sent as **fractions** (`0.10`).
+- Paginated lists use `{"data": {"data": [...], "current_page", "last_page", "per_page", "total"}}`; `per_page` defaults to 15 (max 50).
+- Notification ids on the wire are the integer `number` column, not the internal UUID.
+- "Today", booking windows and open/closed use `config('app.business_timezone')` (Africa/Cairo); timestamps are sent in UTC (`Z`).
+- Messages follow `Accept-Language` (`ar` / `en`). Arabic strings are in `lang/ar.json`, `lang/ar/*.php`.
+
+## Still open (not decided by the backend)
+
+- Google sign-in "new account" answer (§4.1).
+- Deep-link paths in notifications (§3.6).
+- Account deletion side effects for gyms, staff, balance and active plans (§8.13). The existing `AccountService` behaviour is unchanged.
+- How a bundle offer maps onto one booking (`offer_id` on `POST /bookings`, §4.6).
