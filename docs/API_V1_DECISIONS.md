@@ -41,7 +41,7 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 | Question | Decision |
 |---|---|
 | Where `booking` rows come from | Every new booking opens a `booking` request. It leaves the tab when the booking is confirmed (here or at reception), cancelled, rejected or expired, or when its date has passed. |
-| Booking code format | Only the digits are compared: `4827` and `GD-4827` both work. `reference` is `BK-<booking id>`, never the entry code. |
+| Booking code format | `GD-` + 6 digits (e.g. `GD-482731`), digits only so the Orders tab can type it. Not 4 digits: codes are unique across all bookings and 4 digits would run out after 10,000. The Orders tab compares only the digits; reception also accepts the digits without `GD-`. Older letter codes still work at reception. `reference` is `BK-<booking id>`, never the entry code. |
 | Permission to confirm a booking with its code | `confirm_freeze_resale` (the queue) **and** `confirm_entry_cash` (it takes the cash, like reception). |
 | Confirm a booking for tomorrow | Refused like reception (`409 "This booking is for <date>, not today."`). |
 | May staff block? | Yes, with `confirm_freeze_resale`. `GET /owner/bookings` needs the same permission. |

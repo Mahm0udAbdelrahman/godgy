@@ -12,12 +12,14 @@ class CodeGenerator
 {
     private const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-    public static function unique(string $table, string $column, int $length = 6, string $prefix = ''): string
+    public static function unique(string $table, string $column, int $length = 6, string $prefix = '', bool $digitsOnly = false): string
     {
+        $alphabet = $digitsOnly ? '0123456789' : self::ALPHABET;
+
         do {
             $code = $prefix;
             for ($i = 0; $i < $length; $i++) {
-                $code .= self::ALPHABET[random_int(0, strlen(self::ALPHABET) - 1)];
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
             }
         } while (DB::table($table)->where($column, $code)->exists());
 

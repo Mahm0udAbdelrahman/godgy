@@ -50,6 +50,9 @@ class ReceptionService
         }
 
         $code = strtoupper(trim((string) $code));
+        if (ctype_digit($code)) {
+            $code = 'GD-' . $code;   // digits typed without the prefix, as in the Orders tab
+        }
 
         return $code === '' ? null : Booking::where('code', $code)->first();
     }
