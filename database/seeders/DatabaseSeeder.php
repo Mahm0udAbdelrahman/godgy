@@ -19,6 +19,8 @@ class DatabaseSeeder extends Seeder
             AdminSeeder::class,
             LocationSeeder::class,
             CatalogSeeder::class,
+            GodgyDemoSeeder::class
+
         ]);
 
         // Demo gym + trainee for local testing only
