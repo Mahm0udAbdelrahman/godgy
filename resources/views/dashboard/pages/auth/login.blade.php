@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&family=Alexandria:wght@500;600;700;800&family=Vazirmatn:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="{{ asset('admin/css/godgy-admin.css') }}">
+    <link rel="stylesheet" href="{{ asset('admin/css/godgy-admin.css') }}?v={{ filemtime(public_path('admin/css/godgy-admin.css')) }}">
     <script>
         try { var t = localStorage.getItem('godgy-admin-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
     </script>

@@ -25,8 +25,8 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&family=Alexandria:wght@500;600;700;800&family=Vazirmatn:wght@400;500;600;700&display=swap">
     {{-- Font Awesome is still used by icons inside existing pages --}}
     <link rel="stylesheet" href="{{ asset('dashboard/assets/fonts/fontawesome.css') }}">
-    <link rel="stylesheet" href="{{ asset('admin/css/godgy-admin.css') }}">
-    <link rel="stylesheet" href="{{ asset('admin/css/godgy-compat.css') }}">
+    <link rel="stylesheet" href="{{ asset('admin/css/godgy-admin.css') }}?v={{ filemtime(public_path('admin/css/godgy-admin.css')) }}">
+    <link rel="stylesheet" href="{{ asset('admin/css/godgy-compat.css') }}?v={{ filemtime(public_path('admin/css/godgy-compat.css')) }}">
     {{-- Apply the browser-saved theme before paint, so there is no flash. --}}
     <script>
         try { var t = localStorage.getItem('godgy-admin-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
@@ -68,7 +68,7 @@
 <div class="g-toasts" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<script src="{{ asset('admin/js/godgy-admin.js') }}" defer></script>
+<script src="{{ asset('admin/js/godgy-admin.js') }}?v={{ filemtime(public_path('admin/js/godgy-admin.js')) }}" defer></script>
 @stack('scripts')
 </body>
 </html>
