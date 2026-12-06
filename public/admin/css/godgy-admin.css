@@ -4,6 +4,9 @@
    Vazirmatn (Arabic) · light & dark themes · RTL & LTR via logical properties
    ========================================================================= */
 
+/* The `hidden` attribute always wins over component display rules (e.g. .g-field is flex) */
+[hidden] { display: none !important; }
+
 /* ---- Tokens ------------------------------------------------------------- */
 :root {
   --f-body: 'Montserrat', 'Vazirmatn', system-ui, sans-serif;
