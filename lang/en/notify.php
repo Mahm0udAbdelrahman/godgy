@@ -28,6 +28,8 @@ return [
     'marketing_rejected'       => ['title' => 'Your ad was not published', 'body' => 'Your ad ":title" was not approved.'],
     'subscription_expiring'    => ['title' => 'Subscription ending soon', 'body' => 'Your subscription at :gym ends in :days days.'],
     'freeze_confirmed'         => ['title' => 'Freeze confirmed', 'body' => 'The gym confirmed your :days-day freeze. Your plan end date moved by the frozen days.'],
+    'membership_accepted'      => ['title' => "You're a member", 'body' => ':gym accepted your membership request.'],
+    'booking_rejected'         => ['title' => 'Booking cancelled', 'body' => ':gym cancelled your booking.'],
     'request_rejected'         => ['title' => 'Request rejected', 'body' => 'The gym rejected your request. :reason'],
     'subscription_confirmed'   => ['title' => 'Plan confirmed', 'body' => 'The gym received your payment and your plan is confirmed.'],
     'sale_trial'               => ['title' => 'Trial visit on your listing', 'body' => ':buyer booked a trial visit on the plan you are selling.'],

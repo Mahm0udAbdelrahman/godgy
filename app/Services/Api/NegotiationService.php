@@ -48,6 +48,7 @@ class NegotiationService
                 throw BusinessException::notFound(__('Service not found.'));
             }
             $this->rules->assertAcceptsTrainees($service->gym);
+            $this->rules->assertNotBlocked($service->gym, $trainee);
 
             if (! GymFacts::serviceNegotiable($service)) {
                 throw new BusinessException(__("This service doesn't take offers."));

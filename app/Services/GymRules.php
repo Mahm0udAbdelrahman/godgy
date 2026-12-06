@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Exceptions\BusinessException;
 use App\Models\Gym;
+use App\Models\GymBlock;
+use App\Models\User;
 
 /**
  * Shared business guards for gym operations.
@@ -25,6 +27,16 @@ class GymRules
     {
         if (! $this->featureEnabled($gym, $feature)) {
             throw new BusinessException(__("This gym doesn't offer this right now."));
+        }
+    }
+
+    /**
+     * A gym that blocked the trainee from its Orders tab takes no bookings or offers from them.
+     */
+    public function assertNotBlocked(Gym $gym, User $trainee): void
+    {
+        if (GymBlock::exists($gym->id, $trainee->id)) {
+            throw BusinessException::forbidden(__("This gym can't take bookings from you."));
         }
     }
 

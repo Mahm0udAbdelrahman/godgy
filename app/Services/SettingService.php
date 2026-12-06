@@ -45,7 +45,18 @@ class SettingService
         'offer_publishing_fee'        => [30, 'decimal', 'marketing'],
         'marketing_paid'              => [false, 'bool', 'marketing'],
         'marketing_fee'               => [0, 'decimal', 'marketing'],
+        // fee of today's offers by how many days they run (total per publish); 0 = not set
+        'offer_day_rate_1'            => [0, 'decimal', 'marketing'],
+        'offer_day_rate_2'            => [0, 'decimal', 'marketing'],
+        'offer_day_rate_3'            => [0, 'decimal', 'marketing'],
+        // per-day price of a marketing ad by how many days it runs (fee = rate × days); 0 = not set
+        'marketing_ad_day_rate_1'     => [0, 'decimal', 'marketing'],
+        'marketing_ad_day_rate_2'     => [0, 'decimal', 'marketing'],
+        'marketing_ad_day_rate_3'     => [0, 'decimal', 'marketing'],
     ];
+
+    /** Day counts the offer and ad day rates are set for. */
+    public const RATE_DAYS = [1, 2, 3];
 
     public function all(): array
     {
@@ -92,6 +103,63 @@ class SettingService
     public function adFee(): float
     {
         return $this->get('marketing_paid') ? (float) $this->get('marketing_fee') : 0.0;
+    }
+
+    /**
+     * Today's-offers fee by days: {"1": 25, "2": 45, "3": 60} (only the days that are set).
+     *
+     * @return array<string, int>
+     */
+    public function offerDayRates(): array
+    {
+        return $this->dayRates('offer_day_rate_');
+    }
+
+    /**
+     * Marketing ad per-day price by days (empty while marketing is free).
+     *
+     * @return array<string, int>
+     */
+    public function marketingAdDayRates(): array
+    {
+        return $this->get('marketing_paid') ? $this->dayRates('marketing_ad_day_rate_') : [];
+    }
+
+    /**
+     * The fee for publishing today's offers that run $days days (total, however many services).
+     */
+    public function offerFee(int $days): int
+    {
+        return $this->offerDayRates()[(string) $days] ?? (int) round((float) $this->get('offer_publishing_fee'));
+    }
+
+    /**
+     * [day_price, fee] of a marketing ad that runs $days days.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function marketingAdFee(int $days): array
+    {
+        $days = max(1, $days);
+        if ($rate = $this->marketingAdDayRates()[(string) $days] ?? null) {
+            return [$rate, $rate * $days];
+        }
+        $fee = (int) round($this->adFee());
+
+        return [(int) round($fee / $days), $fee];
+    }
+
+    private function dayRates(string $prefix): array
+    {
+        $rates = [];
+        foreach (self::RATE_DAYS as $days) {
+            $value = (int) round((float) $this->get($prefix . $days));
+            if ($value > 0) {
+                $rates[(string) $days] = $value;
+            }
+        }
+
+        return $rates;
     }
 
     private function cast(mixed $value, string $type): mixed

@@ -31,7 +31,7 @@ class MarketingService
     {
         $mine = filter_var($filters['mine'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        return MarketingAd::with('user')
+        return MarketingAd::with(['user.region', 'user.ownedGyms.region', 'user.staffMemberships.gym.region'])
             ->when($mine && ! $viewer->isTrainee(), fn ($q) => $q->where('user_id', $viewer->id), fn ($q) => $q->published())
             ->when($filters['category'] ?? null, fn ($q, $v) => $q->where('category', $v))
             ->latest()
@@ -39,13 +39,15 @@ class MarketingService
     }
 
     /**
-     * Owner / staff posts an ad (pending until the admin approves it). `package` debits the
-     * marketing fee from the owner's package now (402 if it can't cover it); `manual_transfer`
-     * debits nothing — the admin checks the transfer reference / receipt.
+     * Owner / staff posts an ad (pending until the admin approves it) that runs 1–3 days.
+     * Fee = marketing_ad_day_rates[days] × days (else the flat marketing fee). `package` debits it
+     * from the owner's package now (402 if it can't cover it); `manual_transfer` debits nothing —
+     * the admin checks the transfer reference / receipt.
      */
     public function create(User $user, array $data): MarketingAd
     {
-        $fee    = $this->settings->adFee();
+        $days   = (int) ($data['duration_days'] ?? 1);
+        [$dayPrice, $fee] = $this->settings->marketingAdFee($days);
         $payer  = $user->walletOwner() ?? $user;
         $method = match (true) {
             $fee <= 0                                  => MarketingPaymentMethodEnum::FREE,
@@ -57,20 +59,22 @@ class MarketingService
             throw BusinessException::insufficientBalance(__("Your package balance can't cover the EGP :fee posting fee. Top up first.", ['fee' => (int) round($fee)]));
         }
 
-        return DB::transaction(function () use ($user, $payer, $data, $fee, $method) {
+        return DB::transaction(function () use ($user, $payer, $data, $fee, $method, $days, $dayPrice) {
             $images = array_map(fn ($image) => $this->saveImage($image, 'marketing'), $data['images'] ?? []);
 
             $ad = MarketingAd::create([
                 'user_id'            => $user->id,
-                'title'              => $data['title'],
+                'seller_name'        => trim((string) ($data['seller_name'] ?? '')) ?: null,
+                'title'              => trim($data['title']),
                 'description'        => $data['description'] ?? null,
                 'price'              => $data['price'] ?? 0,
                 'category'           => $data['category'] ?? 'other',
                 'image'              => $images[0] ?? null,
                 'images'             => $images,
                 'contact_phone'      => $data['phone'] ?? $user->phone,
-                'duration_days'      => $data['duration_days'] ?? 30,
+                'duration_days'      => $days,
                 'fee'                => $fee,
+                'day_price'          => $dayPrice,
                 'payment_method'     => $method,
                 'transfer_reference' => $data['transfer_reference'] ?? null,
                 'receipt'            => isset($data['receipt']) ? $this->saveImage($data['receipt'], 'receipts') : null,

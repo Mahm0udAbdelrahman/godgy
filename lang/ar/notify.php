@@ -28,6 +28,8 @@ return [
     'marketing_rejected'       => ['title' => 'لم يتم نشر إعلانك', 'body' => 'لم تتم الموافقة على إعلانك ":title".'],
     'subscription_expiring'    => ['title' => 'اشتراكك ينتهي قريباً', 'body' => 'ينتهي اشتراكك في :gym بعد :days أيام.'],
     'freeze_confirmed'         => ['title' => 'تم تأكيد التجميد', 'body' => 'أكد الجيم تجميد اشتراكك لمدة :days يوم. وتم مد تاريخ انتهاء الاشتراك بأيام التجميد.'],
+    'membership_accepted'      => ['title' => 'بقيت عضو', 'body' => 'وافق :gym على طلب العضوية بتاعك.'],
+    'booking_rejected'         => ['title' => 'الحجز اتلغى', 'body' => 'لغى :gym حجزك.'],
     'request_rejected'         => ['title' => 'تم رفض الطلب', 'body' => 'رفض الجيم طلبك. :reason'],
     'subscription_confirmed'   => ['title' => 'تم تأكيد الاشتراك', 'body' => 'استلم الجيم المبلغ وتم تأكيد اشتراكك.'],
     'sale_trial'               => ['title' => 'زيارة تجريبية على إعلانك', 'body' => ':buyer حجز زيارة تجريبية للاشتراك الذي تبيعه.'],

@@ -33,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
             'gym_service'         => Models\GymService::class,
             'gym_offer'           => Models\GymOffer::class,
             'booking'             => Models\Booking::class,
+            'gym_membership'      => Models\GymMembership::class,
             'subscription'        => Models\Subscription::class,
             'subscription_freeze' => Models\SubscriptionFreeze::class,
             'subscription_sale'   => Models\SubscriptionSale::class,

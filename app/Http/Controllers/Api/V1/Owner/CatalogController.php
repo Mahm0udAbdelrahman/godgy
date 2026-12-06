@@ -76,12 +76,12 @@ class CatalogController extends OwnerController
 
     public function storeOffer(OfferRequest $request, Gym $gym)
     {
-        $offer = $this->catalog->createOffer($gym, $request->validated());
-        $days  = (int) $offer->duration_days;
+        $days   = $request->integer('duration_days');
+        $offers = $this->catalog->createOffers($gym, $request->items(), $request->input('reach'), $days);
 
         return $this->data(
-            $this->catalog->ownerOffer($offer),
-            $days === 1 ? __('Your offer ad is live until tonight.') : __('Your offer ad is live for :days days.', ['days' => $days]),
+            ['offers' => $offers->map(fn ($offer) => $this->catalog->ownerOffer($offer))->values()->all()],
+            $days === 1 ? __('Your offers are live until tonight.') : __('Your offers are live for :days days.', ['days' => $days]),
             201,
         );
     }

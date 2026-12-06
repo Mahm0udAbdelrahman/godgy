@@ -3,6 +3,8 @@
 namespace App\Services\Api;
 
 use App\Enums\BookingStatusEnum;
+use App\Enums\GymRequestStatusEnum;
+use App\Enums\GymRequestTypeEnum;
 use App\Enums\SubscriptionStatusEnum;
 use App\Exceptions\BusinessException;
 use App\Models\Booking;
@@ -14,6 +16,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\CodeGenerator;
 use App\Services\CommissionService;
+use App\Services\GymRequestService;
 use App\Services\GymRules;
 use App\Services\Notifier;
 use App\Support\GymFacts;
@@ -38,6 +41,7 @@ class BookingService
     public function __construct(
         private GymRules $rules,
         private CommissionService $commission,
+        private GymRequestService $requests,
     ) {}
 
     /**
@@ -102,6 +106,7 @@ class BookingService
 
             $gym = $service->gym;
             $this->rules->assertAcceptsTrainees($gym);
+            $this->rules->assertNotBlocked($gym, $trainee);
 
             $date = $this->bookableDate($data['date']);
             $tier = $service->tier($data['window']);
@@ -163,6 +168,10 @@ class BookingService
             $this->rules->assertCanCoverCommission($gym, $this->commission->amount($price, $this->commission->rateFor($booking->setRelation('gymService', $service))));
             $booking->save();
             $negotiation?->update(['used_at' => now()]);
+
+            // The Orders tab's "new bookings": confirmed there with the trainee's code, or at reception
+            $this->requests->open(GymRequestTypeEnum::BOOKING, $gym, $trainee, $booking, $price,
+                $service->displayName(), $booking->branch_id);
             $created = true;
 
             return $booking;
@@ -191,12 +200,8 @@ class BookingService
                 throw new BusinessException(__("You can't cancel after you've checked in."));
             }
 
-            $booking->update(['status' => BookingStatusEnum::CANCELLED, 'cancelled_at' => now()]);
-            $booking->subscription?->update(['status' => SubscriptionStatusEnum::CANCELLED]);
-
-            if ($booking->negotiation_offer_id) {
-                NegotiationOffer::whereKey($booking->negotiation_offer_id)->update(['used_at' => null]);
-            }
+            $this->release($booking);
+            $this->requests->close($booking, GymRequestStatusEnum::REJECTED);
         });
 
         Notifier::send($booking->gym->owner, 'booking_cancelled', [
@@ -205,6 +210,19 @@ class BookingService
         ], ['booking_id' => $booking->id, 'for_owner' => true]);
 
         return $booking->fresh(self::relations());
+    }
+
+    /**
+     * Cancels a `booked` booking and frees what it held (plan, negotiated price). Caller holds the row lock.
+     */
+    public function release(Booking $booking): void
+    {
+        $booking->update(['status' => BookingStatusEnum::CANCELLED, 'cancelled_at' => now()]);
+        $booking->subscription?->update(['status' => SubscriptionStatusEnum::CANCELLED]);
+
+        if ($booking->negotiation_offer_id) {
+            NegotiationOffer::whereKey($booking->negotiation_offer_id)->update(['used_at' => null]);
+        }
     }
 
     /**

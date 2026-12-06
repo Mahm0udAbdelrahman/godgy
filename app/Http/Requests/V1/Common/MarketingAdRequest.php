@@ -32,11 +32,13 @@ class MarketingAdRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'seller_name'        => ['sometimes', 'nullable', 'string', 'max:80'],
             'title'              => ['required', 'string', 'min:3', 'max:120'],
             'description'        => ['present', 'nullable', 'string', 'max:2000'],
             'price'              => ['sometimes', 'nullable', 'integer', 'min:0'],
             'category'           => ['sometimes', 'nullable', Rule::in(MarketingCategoryEnum::values())],
             'phone'              => ['required', 'string', 'regex:/^\+?\d{10,15}$/'],
+            'duration_days'      => ['required', 'integer', 'in:1,2,3'],
             'payment_method'     => ['required', Rule::in([MarketingPaymentMethodEnum::PACKAGE->value, MarketingPaymentMethodEnum::MANUAL_TRANSFER->value])],
             'transfer_reference' => ['sometimes', 'nullable', 'string', 'max:100'],
             'images'             => ['sometimes', 'array', 'max:4'],
@@ -50,6 +52,7 @@ class MarketingAdRequest extends FormRequest
         return [
             'title.*' => __('Give the ad a title.'),
             'phone.*' => __('Enter a phone number people can call.'),
+            'duration_days.*' => __('Pick 1, 2 or 3 days.'),
         ];
     }
 

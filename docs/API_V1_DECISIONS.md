@@ -1,7 +1,7 @@
 # GODGY API v1: backend decisions
 
 The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CONTRACT.md`
-(v1, 2026-12-04). This file records how the backend answers the contract's
+(v1, 2026-12-04, updated 2026-12-05 for the owner Orders tab, single-service offers and the new ad fields). This file records how the backend answers the contract's
 "⚠️ Decision needed" and open questions. Change the code and this file together.
 
 ## Access (§6)
@@ -36,6 +36,28 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 | What a `booking`-type pending request is | Legacy only (older reception flow). Confirming it collects the booked price in cash and takes the commission. New entries go through reception. |
 | `advance` without `current_step` | The step is read and advanced under a row lock, so one call moves exactly one step. The app sends no expected step today. |
 
+## Orders tab (§7.6, §8.3 — 2026-12-05)
+
+| Question | Decision |
+|---|---|
+| Where `booking` rows come from | Every new booking opens a `booking` request. It leaves the tab when the booking is confirmed (here or at reception), cancelled, rejected or expired, or when its date has passed. |
+| Booking code format | Only the digits are compared: `4827` and `GD-4827` both work. `reference` is `BK-<booking id>`, never the entry code. |
+| Permission to confirm a booking with its code | `confirm_freeze_resale` (the queue) **and** `confirm_entry_cash` (it takes the cash, like reception). |
+| Confirm a booking for tomorrow | Refused like reception (`409 "This booking is for <date>, not today."`). |
+| May staff block? | Yes, with `confirm_freeze_resale`. `GET /owner/bookings` needs the same permission. |
+| Block scope | Per gym. A blocked trainee gets `403 "This gym can't take bookings from you."` on booking and on negotiation offers. No unblock endpoint yet (the app calls none). |
+| Membership requests | Stored in `gym_memberships`; confirm → `active`, reject → `rejected`; no money moves. There is **no trainee endpoint** to send one yet (contract open question), so rows only appear once one is added. `height_cm` / `weight_kg` / `place` come from the trainee's profile. |
+
+## Today's offers and ads (§8.9, §8.10 — 2026-12-05)
+
+| Question | Decision |
+|---|---|
+| Offer / ad day rates | Admin settings `offer_day_rate_{1,2,3}` (total per publish) and `marketing_ad_day_rate_{1,2,3}` (per day). `0` = not set → the flat `offer_publishing_fee` / `marketing_fee` is used. Sent as `offer_day_rates` / `marketing_ad_day_rates` in `/app-configs`. |
+| Ad day rates while posting is free | `marketing_paid` off → no fee and `marketing_ad_day_rates` is sent as `{}`. |
+| `day_price` with the flat fee | `round(fee ÷ duration_days)`. |
+| Ad `area_name` | The advertiser's own area, else their gym's area. `seller_role` = `trainee` for a trainee account, else `owner`. |
+| Older bundle offers | Still listed. `sum_of_prices` / `original_price` is the one service's cheapest window for new offers, the old bundle sum for older ones. |
+
 ## Trainee plans (§4.9)
 
 | Question | Decision |
@@ -68,4 +90,5 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 - Google sign-in "new account" answer (§4.1).
 - Deep-link paths in notifications (§3.6).
 - Account deletion side effects for gyms, staff, balance and active plans (§8.13). The existing `AccountService` behaviour is unchanged.
-- How a bundle offer maps onto one booking (`offer_id` on `POST /bookings`, §4.6).
+- How a bundle offer maps onto one booking (`offer_id` on `POST /bookings`, §4.6). New offers have one service, so `offer_id` books that service at the offer price.
+- Unblocking trainees and the trainee side of membership requests (§8.3).

@@ -4,8 +4,11 @@ namespace App\Console\Commands;
 
 use App\Enums\BookingStatusEnum;
 use App\Enums\FreezeStatusEnum;
+use App\Enums\GymRequestStatusEnum;
+use App\Enums\GymRequestTypeEnum;
 use App\Enums\SubscriptionStatusEnum;
 use App\Models\Booking;
+use App\Models\GymRequest;
 use App\Models\Subscription;
 use App\Models\SubscriptionFreeze;
 use App\Models\Wallet;
@@ -28,6 +31,11 @@ class ExpireOperations extends Command
         $bookings = Booking::where('status', BookingStatusEnum::BOOKED)
             ->whereDate('booking_date', '<', today())
             ->update(['status' => BookingStatusEnum::EXPIRED]);
+
+        // Their rows leave the owner's Orders tab
+        GymRequest::pending()->where('type', GymRequestTypeEnum::BOOKING)
+            ->whereHasMorph('requestable', [Booking::class], fn ($q) => $q->where('status', BookingStatusEnum::EXPIRED))
+            ->update(['status' => GymRequestStatusEnum::REJECTED, 'handled_at' => now()]);
 
         $freezes = SubscriptionFreeze::where('status', FreezeStatusEnum::ACTIVE)
             ->where('ends_at', '<=', now())

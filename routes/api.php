@@ -117,6 +117,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/requests/{id}/confirm', [Owner\DashboardController::class, 'confirm'])->whereNumber('id');
         Route::post('/requests/{id}/reject', [Owner\DashboardController::class, 'reject'])->whereNumber('id');
         Route::post('/requests/{id}/advance', [Owner\DashboardController::class, 'advance'])->whereNumber('id');
+        Route::get('/bookings', [Owner\DashboardController::class, 'bookings']);
+        Route::post('/trainees/{trainee}/block', [Owner\DashboardController::class, 'block'])->whereNumber('trainee');
 
         // §8.4 Reception
         Route::post('/reception/check', [Owner\ReceptionController::class, 'check']);
@@ -157,7 +159,7 @@ Route::prefix('v1')->group(function () {
         Route::put('/gyms/{gym}/negotiation', [Owner\CatalogController::class, 'negotiation']);
         Route::get('/gyms/{gym}/negotiation/stats', [Owner\CatalogController::class, 'negotiationStats']);
 
-        // §8.9 Bundle offers
+        // §8.9 Today's offers (one offer per service)
         Route::get('/gyms/{gym}/offers', [Owner\CatalogController::class, 'offers']);
         Route::post('/gyms/{gym}/offers', [Owner\CatalogController::class, 'storeOffer']);
         Route::get('/gyms/{gym}/listing', [Owner\GymController::class, 'listing']);

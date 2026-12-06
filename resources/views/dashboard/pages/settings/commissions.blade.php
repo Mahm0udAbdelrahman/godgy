@@ -145,6 +145,17 @@
                                 <input class="g-input g-ltr" name="offer_publishing_fee" type="number" min="0" step="1" value="{{ old('offer_publishing_fee', $num($values['offer_publishing_fee'])) }}">
                             </label>
                         </div>
+                        <p class="g-setting__note">{{ __('Prices by how many days it runs. Leave 0 to use the flat fee above.') }}</p>
+                        <div class="g-grid g-grid--2" style="gap:10px">
+                            @foreach ([1, 2, 3] as $days)
+                                <label class="g-field">{{ __('Ad price per day — :days days (EGP)', ['days' => $days]) }}
+                                    <input class="g-input g-ltr" name="marketing_ad_day_rate_{{ $days }}" type="number" min="0" step="1" value="{{ old('marketing_ad_day_rate_' . $days, $num($values['marketing_ad_day_rate_' . $days])) }}">
+                                </label>
+                                <label class="g-field">{{ __('Offers fee — :days days, total (EGP)', ['days' => $days]) }}
+                                    <input class="g-input g-ltr" name="offer_day_rate_{{ $days }}" type="number" min="0" step="1" value="{{ old('offer_day_rate_' . $days, $num($values['offer_day_rate_' . $days])) }}">
+                                </label>
+                            @endforeach
+                        </div>
                     </div>
                 </section>
 

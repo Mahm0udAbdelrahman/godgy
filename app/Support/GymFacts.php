@@ -109,6 +109,23 @@ class GymFacts
     /**
      * A bundle's original price: each service at its mid-window price, else its cheapest.
      */
+    /**
+     * A service's regular price: its cheapest window ("starts from").
+     */
+    public static function regularPrice(GymService $service): int
+    {
+        return (int) round((float) ($service->priceTiers->min('price') ?? 0));
+    }
+
+    /**
+     * What an offer is compared to: the regular price of its one service (since 2026-12-05),
+     * or the bundle sum of an older multi-service offer.
+     */
+    public static function offerRegularPrice(Collection $services): int
+    {
+        return $services->count() === 1 ? self::regularPrice($services->first()) : self::bundleSum($services);
+    }
+
     public static function bundleSum(Collection $services): int
     {
         return (int) round($services->sum(fn (GymService $s) => (float) ($s->tier(PriceTierEnum::MID)?->price ?? $s->priceTiers->min('price') ?? 0)));

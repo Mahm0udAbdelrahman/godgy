@@ -154,50 +154,63 @@ class CatalogService
     }
 
     /**
-     * Bundle of exactly three services at a lower price; the publishing fee is debited from the
-     * owner's package in the same transaction (402 when the balance can't cover it).
+     * Today's offers (contract §8.9): one offer per item (1–4 services of the gym), each priced at
+     * or below the service's regular price. The fee — offer_day_rates[days], else the flat
+     * publishing fee — is debited once from the owner's package in the same transaction
+     * (402 when the balance can't cover it); every created offer carries it in publishing_fee.
+     *
+     * @param array<int, array{service_id: int, offer_price: int}> $items
+     * @return \Illuminate\Support\Collection<int, GymOffer>
      */
-    public function createOffer(Gym $gym, array $data): GymOffer
+    public function createOffers(Gym $gym, array $items, string $reach, int $days)
     {
-        $ids      = array_values(array_unique(array_map('intval', $data['service_ids'])));
-        $services = $gym->services()->available()->whereIn('id', $ids)->with('priceTiers')->get();
-        if (count($ids) !== 3 || $services->count() !== 3) {
-            throw BusinessException::field('service_ids', __('Pick exactly 3 services.'));
+        $services = $gym->services()->available()->whereIn('id', array_column($items, 'service_id'))
+            ->with(['service', 'priceTiers'])->get()->keyBy('id');
+
+        foreach ($items as $item) {
+            $service = $services->get($item['service_id']);
+            if (! $service) {
+                throw BusinessException::field('service_ids', __('One of the services is not at this gym.'));
+            }
+            if ($item['offer_price'] > GymFacts::regularPrice($service)) {
+                throw BusinessException::field('offer_price', __("The offer price can't be above the regular price."));
+            }
         }
 
-        $sum = GymFacts::bundleSum($services);
-        if ((int) $data['bundle_price'] >= $sum) {
-            throw BusinessException::field('bundle_price', __("The bundle price must be lower than the services' total."));
-        }
-
-        $fee = (int) round((float) $this->settings->get('offer_publishing_fee'));
+        $fee = $this->settings->offerFee($days);
         if (! $this->wallet->hasEnough($gym->owner, $fee)) {
             throw BusinessException::insufficientBalance(__("Your package balance can't cover the EGP :fee publishing fee. Top up first.", ['fee' => $fee]));
         }
 
-        return DB::transaction(function () use ($gym, $data, $services, $fee) {
-            $days  = (int) $data['duration_days'];
-            $until = GymFacts::now()->startOfDay()->addDays($days)->subMinute()->utc();
+        // the wallet row lock in debit() refuses a balance that dropped meanwhile
+        return DB::transaction(function () use ($gym, $items, $services, $reach, $days, $fee) {
+            $until  = GymFacts::now()->startOfDay()->addDays($days)->subMinute()->utc();
+            $offers = collect($items)->map(function ($item) use ($gym, $services, $reach, $days, $fee, $until) {
+                $service = $services->get($item['service_id']);
+                $offer   = $gym->offers()->create([
+                    'title'            => $service->displayName(),
+                    'price'            => $item['offer_price'],
+                    'reach'            => $reach,
+                    'starts_on'        => GymFacts::today(),
+                    'ends_on'          => $until->copy()->setTimezone(GymFacts::tz())->toDateString(),
+                    'valid_until'      => $until,
+                    'booking_method'   => 'app_today',
+                    'duration_days'    => $days,
+                    'max_attendance'   => null,
+                    'show_negotiation' => false,
+                    'publishing_fee'   => $fee,
+                    'is_active'        => true,
+                ]);
+                $offer->services()->sync([$service->id]);
 
-            $offer = $gym->offers()->create([
-                'title'            => $services->map->displayName()->implode(' + '),
-                'price'            => $data['bundle_price'],
-                'reach'            => $data['reach'],
-                'starts_on'        => GymFacts::today(),
-                'ends_on'          => $until->copy()->setTimezone(GymFacts::tz())->toDateString(),
-                'valid_until'      => $until,
-                'booking_method'   => $data['booking_method'] ?? 'app_today_or_tomorrow',
-                'duration_days'    => $days,
-                'max_attendance'   => $data['max_attendance'] ?? null,
-                'show_negotiation' => (bool) ($data['show_negotiation'] ?? false),
-                'publishing_fee'   => $fee,
-                'is_active'        => true,
-            ]);
-            $offer->services()->sync($services->pluck('id'));
+                return $offer;
+            });
 
-            $this->wallet->deductCommission($gym, $fee, $offer, __('Offer publishing fee'), WalletTransactionTypeEnum::OFFER_FEE);
+            if ($fee > 0) {
+                $this->wallet->deductCommission($gym, $fee, $offers->first(), __('Offer publishing fee'), WalletTransactionTypeEnum::OFFER_FEE);
+            }
 
-            return $offer->load('services.priceTiers', 'gym.region');
+            return $offers->each->load('services.priceTiers', 'services.service', 'gym.region');
         });
     }
 
@@ -213,7 +226,7 @@ class CatalogService
             'gym_id'           => $offer->gym_id,
             'service_ids'      => $offer->services->pluck('id')->values()->all(),
             'service_names'    => $offer->services->map->displayName()->values()->all(),
-            'sum_of_prices'    => GymFacts::bundleSum($offer->services),
+            'sum_of_prices'    => GymFacts::offerRegularPrice($offer->services),
             'bundle_price'     => F::money($offer->price),
             'reach'            => $offer->reach,
             'valid_until'      => F::timestamp($offer->valid_until ?? $offer->ends_on?->copy()->endOfDay()),

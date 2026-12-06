@@ -5,6 +5,7 @@ namespace App\Enums;
 enum GymRequestTypeEnum: string
 {
     case BOOKING = 'booking';
+    case MEMBERSHIP = 'membership';
     case FREEZE = 'freeze';
     case SUBSCRIPTION = 'subscription';
     case RESALE = 'resale';

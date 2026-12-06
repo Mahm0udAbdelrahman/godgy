@@ -95,7 +95,18 @@ class SettingController extends Controller implements HasMiddleware
             'low_balance_repeat_hours'  => 'required|integer|min:1|max:168',
             'marketing_fee'             => 'required|numeric|min:0',
             'offer_publishing_fee'      => 'required|numeric|min:0',
+            'offer_day_rate_1'          => 'nullable|numeric|min:0',
+            'offer_day_rate_2'          => 'nullable|numeric|min:0',
+            'offer_day_rate_3'          => 'nullable|numeric|min:0',
+            'marketing_ad_day_rate_1'   => 'nullable|numeric|min:0',
+            'marketing_ad_day_rate_2'   => 'nullable|numeric|min:0',
+            'marketing_ad_day_rate_3'   => 'nullable|numeric|min:0',
         ]);
+        foreach (['offer_day_rate_', 'marketing_ad_day_rate_'] as $prefix) {
+            foreach (SettingService::RATE_DAYS as $days) {
+                $data[$prefix . $days] = (float) ($data[$prefix . $days] ?? 0);
+            }
+        }
 
         DB::transaction(function () use ($request, $user, $data) {
             if ($user->can('services-update')) {
@@ -123,7 +134,9 @@ class SettingController extends Controller implements HasMiddleware
             }
 
             $keys = ['freeze_fee_rate', 'freeze_platform_share', 'sale_seller_fee_rate', 'sale_buyer_fee_rate',
-                     'low_balance_threshold', 'low_balance_repeat_hours', 'marketing_fee', 'offer_publishing_fee'];
+                     'low_balance_threshold', 'low_balance_repeat_hours', 'marketing_fee', 'offer_publishing_fee',
+                     'offer_day_rate_1', 'offer_day_rate_2', 'offer_day_rate_3',
+                     'marketing_ad_day_rate_1', 'marketing_ad_day_rate_2', 'marketing_ad_day_rate_3'];
             $new = array_intersect_key($data, array_flip($keys)) + ['marketing_paid' => $request->boolean('marketing_paid')];
             $old = array_intersect_key($this->settings->all(), $new);
             $this->settings->set($new);

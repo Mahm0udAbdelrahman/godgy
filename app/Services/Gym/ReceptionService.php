@@ -247,7 +247,7 @@ class ReceptionService
         ];
     }
 
-    private function traineeRating(?User $trainee): ?float
+    public function traineeRating(?User $trainee): ?float
     {
         if (! $trainee) {
             return null;

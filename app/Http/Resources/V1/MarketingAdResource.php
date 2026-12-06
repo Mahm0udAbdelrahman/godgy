@@ -29,6 +29,30 @@ class MarketingAdResource extends JsonResource
             'is_favourite'     => in_array($this->id, $request->attributes->get('favourite_ad_ids', [])),
             'is_mine'          => $request->user()?->id === $this->user_id,
             'created_at'       => F::timestamp($this->created_at),
+            'seller_name'      => (string) ($this->seller_name ?: $this->user?->name),
+            'seller_role'      => $this->user?->isTrainee() ? 'trainee' : 'owner',
+            'area_name'        => $this->areaName(),
+            'duration_days'    => (int) ($this->duration_days ?: 1),
+            'day_price'        => $this->day_price !== null
+                ? F::money($this->day_price)
+                : (int) round((float) $this->fee / max(1, (int) $this->duration_days)),
         ];
+    }
+
+    /**
+     * Where the advertiser is: their own area, else (owner / staff) their gym's area.
+     */
+    private function areaName(): ?string
+    {
+        $user = $this->user;
+        if (! $user) {
+            return null;
+        }
+        if ($user->region) {
+            return $user->region->translated('name');
+        }
+        $gym = $user->isGymOwner() ? $user->ownedGyms->first() : $user->staffMemberships->first()?->gym;
+
+        return $gym?->region?->translated('name');
     }
 }

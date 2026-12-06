@@ -23,7 +23,7 @@ class OfferAdResource extends JsonResource
             'body'           => $this->description,
             'service_names'  => $this->services->map->displayName()->values()->all(),
             'bundle_price'   => F::money($this->price),
-            'original_price' => GymFacts::bundleSum($this->services),
+            'original_price' => GymFacts::offerRegularPrice($this->services),
             'ends_at'        => F::timestamp($this->valid_until ?? $this->ends_on?->copy()->endOfDay()),
             'image'          => F::url($this->image ?? $this->gym?->cover),
         ];

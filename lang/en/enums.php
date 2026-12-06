@@ -13,7 +13,7 @@ return [
     'pending' => 'Pending', 'confirmed' => 'Confirmed', 'accepted' => 'Accepted', 'declined' => 'Declined',
     'vodafone_cash' => 'Vodafone Cash', 'insta_pay' => 'InstaPay', 'live' => 'Live',
     'top_up' => 'Top-up', 'entry' => 'Entry commission', 'service' => 'Service commission', 'sale' => 'Resale fees', 'commission' => 'Commission', 'offer_fee' => 'Offer fee', 'ad_fee' => 'Ad fee', 'refund' => 'Refund', 'account_deletion' => 'Account deletion',
-    'booking' => 'Booking', 'freeze' => 'Freeze', 'subscription' => 'Subscription', 'resale' => 'Resale',
+    'booking' => 'Booking', 'membership' => 'Membership', 'freeze' => 'Freeze', 'subscription' => 'Subscription', 'resale' => 'Resale',
     'open' => 'Open', 'answered' => 'Answered', 'closed' => 'Closed',
     'free' => 'Free', 'package' => 'Package balance', 'manual_transfer' => 'Manual transfer',
     'supplements' => 'Supplements', 'equipment' => 'Equipment', 'pt_packages' => 'PT packages', 'other' => 'Other',

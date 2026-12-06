@@ -48,18 +48,18 @@ class DashboardController extends OwnerController
 
     public function confirm(Request $request, int $id)
     {
+        $request->validate(['code' => 'nullable|string|max:20']);
         $gymRequest = $this->requests->find($this->findRequest($id), $request->user(), true);
 
-        return $this->message($this->requests->confirm($gymRequest, $request->user()));
+        return $this->message($this->requests->confirm($gymRequest, $request->user(), $request->input('code')));
     }
 
     public function reject(Request $request, int $id)
     {
         $request->validate(['reason' => 'nullable|string|max:255']);
         $gymRequest = $this->requests->find($this->findRequest($id), $request->user(), true);
-        $this->requests->reject($gymRequest, $request->user(), $request->input('reason'));
 
-        return $this->message(__('Rejected — the trainee was told.'));
+        return $this->message($this->requests->reject($gymRequest, $request->user(), $request->input('reason')));
     }
 
     public function advance(Request $request, int $id)
@@ -68,6 +68,32 @@ class DashboardController extends OwnerController
         [$gymRequest, $message] = $this->requests->advance($gymRequest, $request->user());
 
         return $this->data($this->requests->details($gymRequest->load(['trainee', 'requestable'])), $message);
+    }
+
+    /**
+     * Orders tab "Trainee bookings": today's bookings at the gym (§7.6 OwnerBooking).
+     */
+    public function bookings(Request $request)
+    {
+        $request->validate([
+            'gym_id'    => 'required|integer',
+            'branch_id' => 'nullable|integer',
+            'day'       => 'nullable|in:today',
+        ]);
+        $gym = $this->gymFromRequest(StaffPermissionEnum::CONFIRM_FREEZE_RESALE->value);
+
+        return $this->data(['bookings' => $this->requests->todaysBookings($gym, $request->integer('branch_id') ?: null)]);
+    }
+
+    /**
+     * Block a trainee from this gym (Orders tab).
+     */
+    public function block(Request $request, int $trainee)
+    {
+        $request->validate(['gym_id' => 'required|integer']);
+        $gym = $this->gymFromRequest(StaffPermissionEnum::CONFIRM_FREEZE_RESALE->value);
+
+        return $this->message($this->requests->block($gym, $request->user(), $trainee));
     }
 
     private function findRequest(int $id): GymRequest

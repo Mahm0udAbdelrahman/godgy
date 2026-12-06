@@ -13,7 +13,7 @@ return [
     'pending' => 'في انتظار المراجعة', 'confirmed' => 'اتأكد', 'accepted' => 'اتقبل', 'declined' => 'اترفض',
     'vodafone_cash' => 'فودافون كاش', 'insta_pay' => 'إنستاباي', 'live' => 'منشور',
     'top_up' => 'شحن باقة', 'entry' => 'عمولة دخول', 'service' => 'عمولة خدمة', 'sale' => 'رسوم بيع اشتراك', 'commission' => 'عمولة', 'offer_fee' => 'رسوم نشر عرض', 'ad_fee' => 'رسوم إعلان', 'refund' => 'استرداد', 'account_deletion' => 'حذف حساب',
-    'booking' => 'حجز', 'freeze' => 'تجميد', 'subscription' => 'اشتراك', 'resale' => 'بيع اشتراك',
+    'booking' => 'حجز', 'membership' => 'طلب عضوية', 'freeze' => 'تجميد', 'subscription' => 'اشتراك', 'resale' => 'بيع اشتراك',
     'open' => 'مفتوحة', 'answered' => 'اترد عليها', 'closed' => 'مقفولة',
     'free' => 'مجاني', 'package' => 'من رصيد الباقة', 'manual_transfer' => 'تحويل يدوي',
     'supplements' => 'مكملات', 'equipment' => 'أجهزة', 'pt_packages' => 'باقات تدريب خاص', 'other' => 'أخرى',
