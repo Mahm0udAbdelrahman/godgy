@@ -19,9 +19,10 @@ class DatabaseSeeder extends Seeder
             AdminSeeder::class,
             LocationSeeder::class,
             CatalogSeeder::class,
-            GodgyDemoSeeder::class
-
         ]);
+
+        // The Flutter demo world (test accounts, password "password") is never part of a plain db:seed.
+        // Run it on its own: php artisan db:seed --class=GodgyDemoSeeder
 
         // Demo gym + trainee for local testing only
         if (app()->environment('local')) {

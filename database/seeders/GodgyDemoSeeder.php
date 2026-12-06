@@ -46,7 +46,8 @@ use RuntimeException;
  *
  *   php artisan db:seed --class=GodgyDemoSeeder
  *
- * Every account's password is `password`. Refuses to run in production. Re-running wipes
+ * Every account's password is `password`. Refuses to run in production unless DEMO_SEED_ALLOWED=true
+ * (test servers only). Re-running wipes
  * the demo accounts' and demo gyms' data and seeds it again, so it is safe to repeat;
  * nothing else in the database is touched (except the settings and top-up packages below).
  * Dates are relative to the day you seed, in the gyms' time zone.
@@ -108,8 +109,9 @@ class GodgyDemoSeeder extends Seeder
 
     public function run(): void
     {
-        if (app()->environment('production')) {
-            throw new RuntimeException('GodgyDemoSeeder holds test accounts with the password "password". It does not run in production.');
+        if (app()->environment('production') && ! config('app.demo_seed_allowed')) {
+            throw new RuntimeException('GodgyDemoSeeder holds test accounts with the password "password". It does not run in production. '
+                . 'On a test server only, set DEMO_SEED_ALLOWED=true in .env (then php artisan config:clear) and run it again.');
         }
         if (! Country::where('code', 'EG')->exists() || ! Service::where('kind', 'day_pass')->exists()) {
             throw new RuntimeException('Run LocationSeeder and CatalogSeeder first (php artisan db:seed).');

@@ -70,6 +70,10 @@ return [
     // Business day of the gyms: "today / tomorrow" bookings and price windows (API contract §5.1)
     'business_timezone' => env('APP_BUSINESS_TIMEZONE', 'Africa/Cairo'),
 
+    // Lets GodgyDemoSeeder run when APP_ENV=production, on a test server only: it adds accounts
+    // with the password "password" and changes the fee settings. Never set it on a live server.
+    'demo_seed_allowed' => (bool) env('DEMO_SEED_ALLOWED', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
