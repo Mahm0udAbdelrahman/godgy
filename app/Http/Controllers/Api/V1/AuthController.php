@@ -53,7 +53,7 @@ class AuthController extends Controller
     {
         return $this->data(
             $this->passwords->send($request->email),
-            __('If this email is registered, a reset code has been sent to it.'),
+            __('A reset code has been sent to your email.'),
         );
     }
 

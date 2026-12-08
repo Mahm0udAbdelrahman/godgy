@@ -790,7 +790,6 @@
     "Prices by how many days it runs. Leave 0 to use the flat fee above.": "الأسعار حسب عدد الأيام. سيبها 0 عشان يتطبق الرسم الثابت اللي فوق.",
     "Ad price per day — :days days (EGP)": "سعر الإعلان في اليوم — :days أيام (جنيه)",
     "Offers fee — :days days, total (EGP)": "رسم العروض — :days أيام، الإجمالي (جنيه)",
-    "If this email is registered, a reset code has been sent to it.": "إذا كان البريد مسجلاً، فقد أرسلنا إليه كود إعادة تعيين كلمة المرور.",
     "Please wait before asking for another code.": "انتظر قليلاً قبل طلب كود جديد.",
     "The code is wrong or has expired.": "الكود غير صحيح أو انتهت صلاحيته.",
     "This reset session has expired. Ask for a new code.": "انتهت صلاحية طلب إعادة التعيين. اطلب كودًا جديدًا.",
@@ -799,5 +798,7 @@
     "Use this code to reset your password:": "استخدم هذا الكود لإعادة تعيين كلمة المرور:",
     "The code expires in :minutes minutes. If you did not ask for it, ignore this email.": "ينتهي الكود بعد :minutes دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة.",
     "Google sign-in failed. Please try again.": "تسجيل الدخول بجوجل ما نجحش، جرّب تاني.",
-    "This Google email is not verified.": "البريد ده مش متأكد منه في جوجل."
+    "This Google email is not verified.": "البريد ده مش متأكد منه في جوجل.",
+    "A reset code has been sent to your email.": "تم إرسال كود إعادة تعيين كلمة المرور على بريدك.",
+    "No account uses this email.": "مفيش حساب مسجّل بالإيميل ده."
 }

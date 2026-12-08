@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Forgot password (§4.1): three calls on one screen.
- *  1. send()   emails a 6-digit code (unknown emails get the same answer).
+ *  1. send()   emails a 6-digit code; an unknown email gets 422 on `email`.
  *  2. verify() checks the code and answers a one-use reset_token.
  *  3. reset()  sets the password with email + code + reset_token; it does not sign in.
  *
@@ -36,8 +36,14 @@ class PasswordResetService
     {
         $email = $this->normalize($email);
 
-        // One email per RESEND_AFTER seconds, counted for unknown emails too so the
-        // answer never tells whether an account exists.
+        // Product decision: tell the user when no account has this email (checked before the
+        // resend limit, so a typo does not make them wait). The route's IP throttle limits probing.
+        $user = $this->user($email);
+        if (! $user) {
+            throw ValidationException::withMessages(['email' => [__('No account uses this email.')]]);
+        }
+
+        // One email per RESEND_AFTER seconds
         $sendKey = 'pwd-reset-send:' . $email;
         if (RateLimiter::tooManyAttempts($sendKey, 1)) {
             throw new ThrottleRequestsException(
@@ -48,16 +54,13 @@ class PasswordResetService
         }
         RateLimiter::hit($sendKey, self::RESEND_AFTER);
 
-        $user = $this->user($email);
-        if ($user) {
-            $code = (string) random_int(100000, 999999);
-            Cache::put($this->key($email), ['code' => Hash::make($code), 'reset_token' => null], self::CODE_TTL);
+        $code = (string) random_int(100000, 999999);
+        Cache::put($this->key($email), ['code' => Hash::make($code), 'reset_token' => null], self::CODE_TTL);
 
-            try {
-                $user->notify((new PasswordResetCode($code, (int) (self::CODE_TTL / 60)))->locale(app()->getLocale()));
-            } catch (\Throwable $e) {
-                report($e);
-            }
+        try {
+            $user->notify((new PasswordResetCode($code, (int) (self::CODE_TTL / 60)))->locale(app()->getLocale()));
+        } catch (\Throwable $e) {
+            report($e);
         }
 
         return ['resend_after' => self::RESEND_AFTER];

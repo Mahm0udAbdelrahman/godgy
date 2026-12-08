@@ -186,15 +186,18 @@ class SecurityTest extends TestCase
         $this->withToken($old)->getJson(self::API . '/me')->assertUnauthorized();
     }
 
-    public function test_forgot_password_does_not_reveal_unknown_emails(): void
+    public function test_forgot_password_tells_when_no_account_has_the_email(): void
     {
         Notification::fake();
 
         $this->postJson(self::API . '/auth/forgot-password', ['email' => 'nobody@example.com'])
-            ->assertOk()->assertJsonPath('data.resend_after', 60);
+            ->assertStatus(422)->assertJsonPath('errors.email.0', 'No account uses this email.');
         Notification::assertNothingSent();
-        $this->postJson(self::API . '/auth/reset-password/verify', ['email' => 'nobody@example.com', 'code' => '123456'])
-            ->assertStatus(422)->assertJsonValidationErrors('code');
+
+        // A typo does not start the resend countdown for the right address
+        $user = User::create(['name' => 'T', 'email' => 'nobody@example.com', 'type' => UserTypeEnum::TRAINEE]);
+        $this->postJson(self::API . '/auth/forgot-password', ['email' => 'nobody@example.com'])->assertOk();
+        Notification::assertSentTo($user, PasswordResetCode::class);
     }
 
     public function test_ledger_export_has_an_unguessable_name_and_is_pruned(): void
