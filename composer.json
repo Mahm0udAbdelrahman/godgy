@@ -14,8 +14,7 @@
         "laravel/tinker": "^2.10.1",
         "mcamara/laravel-localization": "^2.4",
         "predis/predis": "^3.8",
-        "spatie/laravel-permission": "^8.3",
-        "symfony/cache": "^7.4"
+        "spatie/laravel-permission": "^8.3"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

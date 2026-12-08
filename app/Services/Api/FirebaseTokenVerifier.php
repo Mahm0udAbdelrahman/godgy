@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Kreait\Firebase\JWT\Error\IdTokenVerificationFailed;
 use Kreait\Firebase\JWT\IdTokenVerifier;
-use Symfony\Component\Cache\Adapter\Psr16Adapter;
+use App\Support\LaravelCachePool;
 
 /**
  * Verifies a Firebase ID token sent by the app (signature against Google's public keys, issuer,
@@ -50,7 +50,7 @@ class FirebaseTokenVerifier
 
         return $this->verifier = IdTokenVerifier::createWithProjectIdAndCache(
             $projectId,
-            new Psr16Adapter(cache()->store(), 'firebase'),
+            new LaravelCachePool(cache()->store(), 'firebase-keys:'),
         );
     }
 }
