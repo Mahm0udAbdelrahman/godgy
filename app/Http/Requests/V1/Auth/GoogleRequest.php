@@ -17,7 +17,7 @@ class GoogleRequest extends FormRequest
     {
         return [
             'id_token' => ['required', 'string'],
-            'role'     => ['required', Rule::in(LoginService::publicRoles())],
+            'role'     => ['sometimes', 'nullable', Rule::in(LoginService::publicRoles())],
         ];
     }
 }

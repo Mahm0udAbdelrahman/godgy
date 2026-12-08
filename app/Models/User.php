@@ -28,6 +28,8 @@ class User extends Authenticatable
         'email',
         'password',
         'google_id',
+        'firebase_uid',
+        'auth_provider',
         'phone',
         'phone_verified_at',
         'image',
@@ -59,6 +61,8 @@ class User extends Authenticatable
         'password',
         'remember_token',
         'google_id',
+        'firebase_uid',
+        'auth_provider',
     ];
 
     /**

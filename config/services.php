@@ -41,12 +41,10 @@ return [
     ],
 
     'firebase' => [
+        // Path inside storage/ of the service account JSON (push + Google sign-in)
         'credentials' => env('FIREBASE_CREDENTIALS'),
-    ],
-
-    'google' => [
-        // Comma separated list of allowed OAuth client ids (android, ios, web)
-        'client_ids' => array_filter(explode(',', (string) env('GOOGLE_CLIENT_IDS', ''))),
+        // Enough on its own to verify Google sign-in ID tokens
+        'project_id'  => env('FIREBASE_PROJECT_ID'),
     ],
 
 ];

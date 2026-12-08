@@ -243,7 +243,6 @@
     "Invalid branch.": "فرع غير صالح.",
     "Invalid credentials!": "بيانات الدخول غير صحيحة!",
     "Invalid freeze package.": "باقة تجميد غير صالحة.",
-    "Invalid Google account.": "حساب جوجل غير صالح.",
     "Invalid or expired OTP": "الرمز غير صالح أو منتهي",
     "Is Active": "نشط",
     "Its details, prices and photos will show here.": "بياناته وأسعاره وصوره هتظهر هنا.",
@@ -798,5 +797,7 @@
     "Your password has been changed. Sign in with the new password.": "تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.",
     "Your GODGY password reset code": "كود إعادة تعيين كلمة مرور GODGY",
     "Use this code to reset your password:": "استخدم هذا الكود لإعادة تعيين كلمة المرور:",
-    "The code expires in :minutes minutes. If you did not ask for it, ignore this email.": "ينتهي الكود بعد :minutes دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة."
+    "The code expires in :minutes minutes. If you did not ask for it, ignore this email.": "ينتهي الكود بعد :minutes دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة.",
+    "Google sign-in failed. Please try again.": "تسجيل الدخول بجوجل ما نجحش، جرّب تاني.",
+    "This Google email is not verified.": "البريد ده مش متأكد منه في جوجل."
 }

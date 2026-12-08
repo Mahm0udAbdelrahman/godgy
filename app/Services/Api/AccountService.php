@@ -68,6 +68,7 @@ class AccountService
                 'email'     => "deleted_{$user->id}_" . $user->email,
                 'phone'     => null,
                 'google_id' => null,
+                'firebase_uid' => null,
                 'fcm_token' => null,
                 'is_active' => false,
             ]);

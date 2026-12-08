@@ -10,8 +10,8 @@ use App\Services\SettingService;
 use App\Services\WalletService;
 use Fisal\Otp\Otp;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -30,7 +30,7 @@ class LoginService
 
     public const OTP_LOCK_SECONDS = 900;
 
-    public function __construct(private Otp $otp, private SettingService $settings, private WalletService $wallet) {}
+    public function __construct(private Otp $otp, private SettingService $settings, private WalletService $wallet, private FirebaseTokenVerifier $firebase) {}
 
     /**
      * @return array{0: User, 1: string}
@@ -68,47 +68,75 @@ class LoginService
     }
 
     /**
-     * Sign in / sign up with a Google ID token obtained by the mobile app.
+     * Sign in / sign up with the Firebase ID token the app gets after Google sign-in.
+     * Users are found by Firebase UID, then by a Google-verified email (linking that account),
+     * else created with the app's role. An existing user's role never changes.
      */
-    public function google(string $idToken, string $role): array
+    public function google(string $idToken, ?string $role): array
     {
-        // Without the app's client ids a token issued to ANY Google app would be accepted,
-        // so another app could sign its users in here as themselves: refuse instead.
-        $allowed = config('services.google.client_ids');
-        if (empty($allowed)) {
-            Log::error('Google sign-in refused: GOOGLE_CLIENT_IDS is not configured.');
-            throw BusinessException::forbidden(__('Google sign-in is not available right now.'));
+        $claims   = $this->firebase->claims($idToken);
+        $uid      = (string) ($claims['sub'] ?? '');
+        $email    = Str::lower(trim((string) ($claims['email'] ?? '')));
+        $verified = ($claims['email_verified'] ?? false) === true;
+        $provider = data_get($claims, 'firebase.sign_in_provider');
+
+        if ($provider !== 'google.com' || $uid === '' || $email === '') {
+            throw ValidationException::withMessages(['id_token' => [__('Google sign-in failed. Please try again.')]]);
         }
 
-        $response = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', ['id_token' => $idToken]);
-        $payload  = $response->json();
+        $user = User::where('firebase_uid', $uid)->first();
 
-        if (! $response->successful() || empty($payload['email']) || ($payload['email_verified'] ?? 'false') !== 'true'
-            || ! in_array($payload['aud'] ?? '', $allowed, true)) {
-            throw ValidationException::withMessages(['id_token' => [__('Invalid Google account.')]]);
+        if (! $user && ($user = User::where('email', $email)->first())) {
+            // Dashboard and suspended accounts are refused before anything is linked
+            $this->assertActive($user);
+            // Linking an existing account by email is only safe when Google verified the address
+            if (! $verified) {
+                throw ValidationException::withMessages(['email' => [__('This Google email is not verified.')]]);
+            }
+            $user->forceFill([
+                'firebase_uid'      => $uid,
+                'google_id'         => $user->google_id ?? $this->googleId($claims),
+                'email_verified_at' => $user->email_verified_at ?? now(),
+                'image'             => $user->image ?? ($claims['picture'] ?? null),
+            ])->save();
         }
-
-        $user = User::where('google_id', $payload['sub'])->orWhere('email', $payload['email'])->first();
 
         if (! $user) {
-            $user = User::create([
-                'name'              => $payload['name'] ?? Str::before($payload['email'], '@'),
-                'email'             => $payload['email'],
-                'google_id'         => $payload['sub'],
-                'image'             => $payload['picture'] ?? null,
-                'type'              => $role,
-                'email_verified_at' => now(),
-            ]);
-            if ($user->isGymOwner()) {
-                $this->wallet->walletOf($user);
+            try {
+                $user = DB::transaction(function () use ($uid, $email, $verified, $claims, $role) {
+                    $user = User::create([
+                        'firebase_uid'      => $uid,
+                        'auth_provider'     => 'google',
+                        'google_id'         => $this->googleId($claims),
+                        'name'              => trim((string) ($claims['name'] ?? '')) ?: Str::before($email, '@'),
+                        'email'             => $email,
+                        'email_verified_at' => $verified ? now() : null,
+                        'image'             => $claims['picture'] ?? null,
+                        'type'              => $role ?? UserTypeEnum::TRAINEE->value,
+                        'locale'            => app()->getLocale(),
+                    ]);
+                    if ($user->isGymOwner()) {
+                        $this->wallet->walletOf($user);
+                    }
+
+                    return $user;
+                });
+            } catch (UniqueConstraintViolationException) {
+                // Two first sign-ins at once: the other request created the account
+                $user = User::where('firebase_uid', $uid)->firstOrFail();
             }
-        } elseif (! $user->google_id) {
-            $user->update(['google_id' => $payload['sub']]);
         }
 
         $this->assertActive($user);
 
         return [$user, $this->issueToken($user)];
+    }
+
+    private function googleId(array $claims): ?string
+    {
+        $id = data_get($claims, 'firebase.identities')['google.com'][0] ?? null;
+
+        return $id === null ? null : (string) $id;
     }
 
     public function sendOtp(string $phone): array

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\UserTypeEnum;
 use App\Models\User;
+use App\Services\Api\FirebaseTokenVerifier;
 use App\Notifications\PasswordResetCode;
 use App\Services\WalletService;
 use Database\Seeders\PermissionSeeder;
@@ -28,35 +29,96 @@ class SecurityTest extends TestCase
 
     private const PHONE = '+201000000021';
 
+    private ?array $firebaseClaims = null;
+
     protected function tearDown(): void
     {
         Carbon::setTestNow();
         parent::tearDown();
     }
 
-    public function test_google_sign_in_is_refused_without_client_ids(): void
+    public function test_google_sign_in_is_refused_without_firebase_settings(): void
     {
-        config(['services.google.client_ids' => []]);
-        Http::fake();
+        config(['services.firebase.credentials' => null, 'services.firebase.project_id' => null]);
 
         $this->postJson(self::API . '/auth/google', ['id_token' => 'any', 'role' => 'trainee'])
             ->assertForbidden()
             ->assertJsonPath('message', 'Google sign-in is not available right now.');
-
-        Http::assertNothingSent();
     }
 
-    public function test_google_token_issued_to_another_app_is_rejected(): void
+    public function test_google_sign_in_rejects_a_forged_token(): void
     {
-        config(['services.google.client_ids' => ['godgy-android']]);
-        Http::fake(['oauth2.googleapis.com/*' => Http::response([
-            'aud' => 'some-other-app', 'sub' => '123', 'email' => 'victim@test.test', 'email_verified' => 'true',
-        ])]);
+        config(['services.firebase.credentials' => null, 'services.firebase.project_id' => 'godgy-app']);
 
-        $this->postJson(self::API . '/auth/google', ['id_token' => 'stolen', 'role' => 'trainee'])
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'not-a-jwt', 'role' => 'trainee'])
+            ->assertStatus(422)->assertJsonValidationErrors('id_token');
+    }
+
+    public function test_google_sign_in_creates_once_then_finds_by_firebase_uid(): void
+    {
+        $this->fakeFirebase(['email' => 'New.Owner@Gmail.com', 'name' => 'New Owner']);
+
+        $first = $this->postJson(self::API . '/auth/google', ['id_token' => 'ok', 'role' => 'owner'])
+            ->assertOk()->assertJsonPath('data.user.role', 'owner')->assertJsonPath('data.user.phone', null);
+        $id = $first->json('data.user.id');
+        $this->assertDatabaseHas('users', ['id' => $id, 'email' => 'new.owner@gmail.com', 'firebase_uid' => 'uid-1',
+            'google_id' => 'g-1', 'auth_provider' => 'google', 'password' => null]);
+
+        // The role is only used to create the account
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'ok', 'role' => 'trainee'])
+            ->assertOk()->assertJsonPath('data.user.id', $id)->assertJsonPath('data.user.role', 'owner');
+    }
+
+    public function test_google_sign_in_links_an_existing_account_only_with_a_verified_email(): void
+    {
+        $user = User::create(['name' => 'Ali', 'email' => 'ali@example.com', 'password' => 'secret-123',
+            'type' => UserTypeEnum::TRAINEE]);
+
+        $this->fakeFirebase(['email' => 'ali@example.com', 'email_verified' => false]);
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'ok'])
+            ->assertStatus(422)->assertJsonValidationErrors('email');
+        $this->assertNull($user->fresh()->firebase_uid);
+
+        $this->fakeFirebase(['email' => 'ali@example.com']);
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'ok', 'role' => 'owner'])
+            ->assertOk()->assertJsonPath('data.user.id', $user->id)->assertJsonPath('data.user.role', 'trainee');
+        $this->assertSame('uid-1', $user->fresh()->firebase_uid);
+        $this->assertSame('Ali', $user->fresh()->name);
+    }
+
+    public function test_google_sign_in_refuses_other_providers_and_dashboard_accounts(): void
+    {
+        $this->fakeFirebase(['firebase' => ['sign_in_provider' => 'password']]);
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'ok'])
             ->assertStatus(422)->assertJsonValidationErrors('id_token');
 
-        $this->assertDatabaseMissing('users', ['email' => 'victim@test.test']);
+        $admin = User::create(['name' => 'Admin', 'email' => 'admin@example.com', 'password' => 'secret-123']);
+        $this->fakeFirebase(['email' => 'admin@example.com']);
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'ok'])->assertForbidden();
+        $this->assertNull($admin->fresh()->firebase_uid);
+    }
+
+    /**
+     * Stands in for Firebase: the claims of a verified Google sign-in token.
+     */
+    private function fakeFirebase(array $claims): void
+    {
+        $claims += [
+            'sub'            => 'uid-1',
+            'email'          => 'someone@gmail.com',
+            'email_verified' => true,
+            'name'           => 'Someone',
+            'picture'        => 'https://lh3.googleusercontent.com/a/x=s96-c',
+            'firebase'       => ['sign_in_provider' => 'google.com', 'identities' => ['google.com' => ['g-1']]],
+        ];
+        // The controller (and the verifier in it) is reused across requests, so the mock is
+        // registered once and reads the latest claims at call time.
+        $first = $this->firebaseClaims === null;
+        $this->firebaseClaims = $claims;
+        if ($first) {
+            $this->mock(FirebaseTokenVerifier::class, fn ($mock) => $mock->shouldReceive('claims')
+                ->andReturnUsing(fn () => $this->firebaseClaims));
+        }
     }
 
     public function test_wrong_otp_codes_lock_the_phone_even_after_a_new_code(): void
