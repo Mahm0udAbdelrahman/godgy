@@ -9,9 +9,12 @@ use App\Http\Requests\V1\Auth\LoginRequest;
 use App\Http\Requests\V1\Auth\OtpSendRequest;
 use App\Http\Requests\V1\Auth\OtpVerifyRequest;
 use App\Http\Requests\V1\Auth\RegisterRequest;
+use App\Http\Requests\V1\Auth\ResetPasswordRequest;
+use App\Http\Requests\V1\Auth\ResetPasswordVerifyRequest;
 use App\Http\Resources\V1\UserResource;
 use App\Models\User;
 use App\Services\Api\LoginService;
+use App\Services\Api\PasswordResetService;
 use App\Traits\ApiV1Response;
 use Illuminate\Http\Request;
 
@@ -19,7 +22,7 @@ class AuthController extends Controller
 {
     use ApiV1Response;
 
-    public function __construct(private LoginService $auth) {}
+    public function __construct(private LoginService $auth, private PasswordResetService $passwords) {}
 
     public function login(LoginRequest $request)
     {
@@ -48,9 +51,22 @@ class AuthController extends Controller
 
     public function forgotPassword(ForgotPasswordRequest $request)
     {
-        $this->auth->forgotPassword($request->email);
+        return $this->data(
+            $this->passwords->send($request->email),
+            __('If this email is registered, a reset code has been sent to it.'),
+        );
+    }
 
-        return $this->message(__('If this email is registered, a reset link has been sent.'));
+    public function verifyResetCode(ResetPasswordVerifyRequest $request)
+    {
+        return $this->data($this->passwords->verify($request->email, $request->code));
+    }
+
+    public function resetPassword(ResetPasswordRequest $request)
+    {
+        $this->passwords->reset($request->email, $request->code, $request->reset_token, $request->password);
+
+        return $this->message(__('Your password has been changed. Sign in with the new password.'));
     }
 
     public function logout(Request $request)

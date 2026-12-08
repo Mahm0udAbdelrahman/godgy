@@ -4,12 +4,15 @@ namespace Tests\Feature;
 
 use App\Enums\UserTypeEnum;
 use App\Models\User;
+use App\Notifications\PasswordResetCode;
 use App\Services\WalletService;
 use Database\Seeders\PermissionSeeder;
 use Fisal\Otp\Otp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -78,6 +81,58 @@ class SecurityTest extends TestCase
         $code = $otp->generate(self::PHONE, 'numeric', 4, 10)->token;
         $this->postJson(self::API . '/auth/otp/verify', ['phone' => self::PHONE, 'code' => $code])
             ->assertOk()->assertJsonStructure(['data' => ['token']]);
+    }
+
+    public function test_forgot_password_emails_a_code_then_resets_with_a_one_use_token(): void
+    {
+        Notification::fake();
+        $user = User::create(['name' => 'Trainee', 'email' => 'reset@example.com', 'phone' => self::PHONE,
+            'password' => 'old-password', 'type' => UserTypeEnum::TRAINEE]);
+        $old = $user->createToken('mobile')->plainTextToken;
+
+        $this->postJson(self::API . '/auth/forgot-password', ['email' => 'reset@example.com'])
+            ->assertOk()->assertJsonPath('data.resend_after', 60);
+        $code = null;
+        Notification::assertSentTo($user, PasswordResetCode::class, function (PasswordResetCode $n) use (&$code) {
+            $code = $n->code;
+
+            return true;
+        });
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+
+        // An immediate resend is throttled
+        $this->postJson(self::API . '/auth/forgot-password', ['email' => 'reset@example.com'])
+            ->assertStatus(429)->assertHeader('Retry-After');
+
+        $wrong = $code === '000000' ? '111111' : '000000';
+        $this->postJson(self::API . '/auth/reset-password/verify', ['email' => 'reset@example.com', 'code' => $wrong])
+            ->assertStatus(422)->assertJsonValidationErrors('code');
+
+        $token = $this->postJson(self::API . '/auth/reset-password/verify', ['email' => 'reset@example.com', 'code' => $code])
+            ->assertOk()->json('data.reset_token');
+
+        $body = ['email' => 'reset@example.com', 'code' => $code, 'password' => 'new-password', 'password_confirmation' => 'new-password'];
+        $this->postJson(self::API . '/auth/reset-password', $body + ['reset_token' => 'forged'])
+            ->assertStatus(422)->assertJsonValidationErrors('reset_token');
+        $this->postJson(self::API . '/auth/reset-password', $body + ['reset_token' => $token])
+            ->assertOk()->assertJsonMissingPath('data.token');
+
+        $this->assertTrue(Hash::check('new-password', $user->fresh()->password));
+        // One use, and old sessions are signed out
+        $this->postJson(self::API . '/auth/reset-password', $body + ['reset_token' => $token])->assertStatus(422);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($old)->getJson(self::API . '/me')->assertUnauthorized();
+    }
+
+    public function test_forgot_password_does_not_reveal_unknown_emails(): void
+    {
+        Notification::fake();
+
+        $this->postJson(self::API . '/auth/forgot-password', ['email' => 'nobody@example.com'])
+            ->assertOk()->assertJsonPath('data.resend_after', 60);
+        Notification::assertNothingSent();
+        $this->postJson(self::API . '/auth/reset-password/verify', ['email' => 'nobody@example.com', 'code' => '123456'])
+            ->assertStatus(422)->assertJsonValidationErrors('code');
     }
 
     public function test_ledger_export_has_an_unguessable_name_and_is_pruned(): void

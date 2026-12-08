@@ -12,7 +12,6 @@ use Fisal\Otp\Otp;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -152,18 +151,6 @@ class LoginService
         $user->update(['phone_verified_at' => $user->phone_verified_at ?? now()]);
 
         return [$user, $this->issueToken($user)];
-    }
-
-    /**
-     * Sends a reset link when the email exists; the answer never reveals it.
-     */
-    public function forgotPassword(string $email): void
-    {
-        try {
-            Password::sendResetLink(['email' => $email]);
-        } catch (\Throwable $e) {
-            report($e);
-        }
     }
 
     private function assertActive(User $user): void

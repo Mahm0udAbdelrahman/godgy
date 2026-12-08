@@ -22,6 +22,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/register', 'register');
             Route::post('/otp/verify', 'verifyOtp');
             Route::post('/forgot-password', 'forgotPassword');
+            Route::post('/reset-password/verify', 'verifyResetCode');
+            Route::post('/reset-password', 'resetPassword');
         });
         Route::post('/otp/send', 'sendOtp')->middleware('throttle:otp');
         Route::post('/logout', 'logout')->middleware('auth:sanctum');

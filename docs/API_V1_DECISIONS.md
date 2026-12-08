@@ -1,7 +1,7 @@
 # GODGY API v1: backend decisions
 
 The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CONTRACT.md`
-(v1, 2026-12-04, updated 2026-12-05 for the owner Orders tab, single-service offers and the new ad fields). This file records how the backend answers the contract's
+(v1, 2026-12-04, updated 2026-12-05 for the owner Orders tab, single-service offers and the new ad fields, and 2026-12-08 for the forgot-password code flow). This file records how the backend answers the contract's
 "⚠️ Decision needed" and open questions. Change the code and this file together.
 
 ## Access (§6)
@@ -75,6 +75,7 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 | Token lifetime | Sanctum tokens expire after 60 days (`SANCTUM_EXPIRATION`, minutes). The app gets `401` and must sign in again. |
 | Google sign-in | Refused (`403 "Google sign-in is not available right now."`) while `GOOGLE_CLIENT_IDS` is empty; a token issued to another client id → `422` on `id_token`. |
 | Wrong OTP codes | 5 wrong codes per phone lock verification for 15 minutes, even if a new code is requested: `422` on `code`, "Too many wrong codes. Try again in :minutes minutes." |
+| Forgot password (§4.1, contract update 2026-12-08) | A 6-digit code is emailed (no reset link). Code and `reset_token` are stored hashed in the cache for 15 minutes. One email per address per 60 s (`resend_after: 60`); a sooner resend → `429` + `Retry-After`, counted for unknown emails too, which get the same answer and no email. 5 wrong codes per email lock it for 15 minutes. A successful reset uses up the code and token and signs out every device; the app then signs in. |
 | Ledger export URL | Random file name, deleted after 24 hours: the app must download it right away. |
 
 ## Formats
