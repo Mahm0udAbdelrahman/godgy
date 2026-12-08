@@ -43,6 +43,8 @@ return [
     'firebase' => [
         // Path inside storage/ of the service account JSON (push + Google sign-in)
         'credentials' => env('FIREBASE_CREDENTIALS'),
+        // Google sign-in: Firebase ID tokens are verified with this project id alone
+        'project_id'  => env('FIREBASE_PROJECT_ID', 'godgy-app'),
     ],
 
 ];
