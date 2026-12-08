@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Http\Requests\Dashboard\Auth\LoginRequest;
 use Illuminate\Support\Facades\{Session,Auth};
+use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
 class AuthController extends Controller
 {
@@ -28,6 +29,6 @@ class AuthController extends Controller
     public function logout()
     {
         Auth::logout();
-        return redirect()->route('login');
+        return redirect(LaravelLocalization::localizeUrl('/admin/login'));
     }
 }

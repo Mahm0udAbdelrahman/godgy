@@ -29,9 +29,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         // Every API response follows the Accept-Language header (ar / en)
         $middleware->api(append: [\App\Http\Middleware\SetLocaleFromHeader::class]);
+        // Guests on the dashboard go to the admin sign-in page in the language of the URL
+        // (/en/admin/home → /en/admin/login). There is no plain /login page.
         $middleware->redirectGuestsTo(
             fn (Request $request) =>
-                $request->is('api/*') ? null : '/login'
+                $request->is('api/*') ? null : \Mcamara\LaravelLocalization\Facades\LaravelLocalization::localizeUrl('/admin/login')
         );
     })
     ->withExceptions(function (Exceptions $exceptions) {
