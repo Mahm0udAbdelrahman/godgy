@@ -37,18 +37,25 @@ class SecurityTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_google_sign_in_is_refused_without_firebase_settings(): void
+    public function test_google_sign_in_is_refused_without_the_service_account_file(): void
     {
-        config(['services.firebase.credentials' => null, 'services.firebase.project_id' => null]);
-
+        config(['services.firebase.credentials' => null]);
+        // A server set-up problem, not "invalid token"
         $this->postJson(self::API . '/auth/google', ['id_token' => 'any', 'role' => 'trainee'])
             ->assertForbidden()
             ->assertJsonPath('message', 'Google sign-in is not available right now.');
+
+        config(['services.firebase.credentials' => 'app/firebase/missing.json']);
+        $this->postJson(self::API . '/auth/google', ['id_token' => 'any', 'role' => 'trainee'])
+            ->assertForbidden();
     }
 
     public function test_google_sign_in_rejects_a_forged_token(): void
     {
-        config(['services.firebase.credentials' => null, 'services.firebase.project_id' => 'godgy-app']);
+        if (! is_file(storage_path('app/firebase/service-account.json'))) {
+            $this->markTestSkipped('No Firebase service account in storage/app/firebase.');
+        }
+        config(['services.firebase.credentials' => 'app/firebase/service-account.json']);
 
         $this->postJson(self::API . '/auth/google', ['id_token' => 'not-a-jwt', 'role' => 'trainee'])
             ->assertStatus(422)->assertJsonValidationErrors('id_token');
