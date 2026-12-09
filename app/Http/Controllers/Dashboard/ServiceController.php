@@ -8,7 +8,6 @@ use App\Services\AuditLogger;
 use App\Traits\HasResourcePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
-use Illuminate\Support\Facades\Session;
 
 /**
  * Service catalog: commission rate per service (same for all gyms) and the
@@ -31,7 +30,7 @@ class ServiceController extends Controller implements HasMiddleware
     {
         $service = Service::create($this->validated($request));
         AuditLogger::log('service_created', $service, [], $service->toArray());
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }
@@ -41,7 +40,7 @@ class ServiceController extends Controller implements HasMiddleware
         $old = $service->only(['commission_rate', 'is_visible', 'name_ar', 'name_en', 'kind']);
         $service->update($this->validated($request));
         AuditLogger::log('service_updated', $service, $old, $service->only(['commission_rate', 'is_visible', 'name_ar', 'name_en']));
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }
@@ -50,7 +49,7 @@ class ServiceController extends Controller implements HasMiddleware
     {
         $service->update(['is_visible' => ! $service->is_visible]);
         AuditLogger::log('service_visibility_changed', $service, [], ['is_visible' => $service->is_visible]);
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }

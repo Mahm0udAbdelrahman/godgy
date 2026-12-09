@@ -64,6 +64,36 @@ class Booking extends Model
         return $this->morphMany(CashPayment::class, 'payable');
     }
 
+    /**
+     * Admin list filters: gym_id, q (trainee name / phone / email or booking code), from, to.
+     * Status is left to the caller so per-status counts can share the same filters.
+     */
+    public function scopeFilter($query, array $filters)
+    {
+        return $query
+            ->when($filters['gym_id'] ?? null, fn ($q, $v) => $q->where('gym_id', $v))
+            ->when($filters['from'] ?? null, fn ($q, $v) => $q->whereDate('booking_date', '>=', $v))
+            ->when($filters['to'] ?? null, fn ($q, $v) => $q->whereDate('booking_date', '<=', $v))
+            ->when($filters['q'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w
+                ->where('code', 'like', "%{$v}%")
+                ->orWhereHas('trainee', fn ($t) => $t
+                    ->where('name', 'like', "%{$v}%")
+                    ->orWhere('phone', 'like', "%{$v}%")
+                    ->orWhere('email', 'like', "%{$v}%"))));
+    }
+
+    /** "18:00 – 22:00" */
+    public function windowLabel(): string
+    {
+        return substr((string) $this->window_starts_at, 0, 5) . ' – ' . substr((string) $this->window_ends_at, 0, 5);
+    }
+
+    /** The offer title when booked through an offer, otherwise the service name. */
+    public function itemName(): string
+    {
+        return $this->gymOffer?->title ?? $this->gymService?->displayName() ?? '—';
+    }
+
     public function scopeUpcoming($query)
     {
         return $query->whereIn('status', [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN, BookingStatusEnum::CASH_CONFIRMED]);

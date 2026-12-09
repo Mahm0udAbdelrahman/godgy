@@ -34,16 +34,16 @@ class SendNotificationController extends Controller implements HasMiddleware
 
         $notification = $this->service->store($request->validated());
 
-        return redirect()
-            ->route('Admin.send_notifications.index')
-            ->with('success', __('Notification sent to :count users', ['count' => $notification->recipients]));
+        $this->flash(__('Notification sent to :count users', ['count' => $notification->recipients]));
+
+        return redirect()->route('Admin.send_notifications.index');
     }
 
     public function destroy($id)
     {
         $this->service->destroy($id);
-        return redirect()
-            ->route('Admin.send_notifications.index')
-            ->with('success', '✅ Notification deleted successfully!');
+        $this->flash(__('Notification deleted.'));
+
+        return redirect()->route('Admin.send_notifications.index');
     }
 }

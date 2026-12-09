@@ -103,9 +103,9 @@ if (! function_exists('status_tag')) {
         $value = $status instanceof \BackedEnum ? (string) $status->value : (string) $status;
 
         return match ($value) {
-            'approved', 'published', 'active', 'confirmed', 'completed', 'answered' => 'g-tag--ok',
-            'pending', 'pending_payment', 'open', 'listed', 'reserved', 'paid' => 'g-tag--warn',
-            'rejected', 'cancelled', 'suspended', 'expired', 'closed' => 'g-tag--danger',
+            'approved', 'published', 'active', 'confirmed', 'completed', 'answered', 'checked_in' => 'g-tag--ok',
+            'pending', 'pending_payment', 'open', 'listed', 'reserved', 'paid', 'booked', 'cash_confirmed' => 'g-tag--warn',
+            'rejected', 'cancelled', 'suspended', 'expired', 'closed', 'disputed' => 'g-tag--danger',
             default => '',
         };
     }

@@ -11,6 +11,7 @@ use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 use App\Http\Controllers\Dashboard\SendNotificationController;
 use App\Http\Controllers\Dashboard\TraineeController;
 use App\Http\Controllers\Dashboard\AuditLogController;
+use App\Http\Controllers\Dashboard\BookingController;
 use App\Http\Controllers\Dashboard\FinanceController;
 use App\Http\Controllers\Dashboard\GymReviewController;
 use App\Http\Controllers\Dashboard\LocationController;
@@ -34,7 +35,6 @@ Route::group(
         Route::group(['middleware' => ['auth', 'notification', 'is_role'], 'prefix' => 'admin', 'as' => 'Admin.'], function () {
             // home
             Route::get('/home', [HomeController::class, 'index'])->name('home');
-            Route::get('/delete/{model}/{id}', [HomeController::class, 'confirmDelete'])->name('confirmDelete');
 
             // roles
             Route::resource('roles', RoleController::class);
@@ -80,6 +80,10 @@ Route::group(
             Route::post('gym-requests/{gym}/toggle', [GymReviewController::class, 'toggle'])->name('gym_requests.toggle');
 
             // package top-ups
+            // Bookings across all gyms
+            Route::get('bookings', [BookingController::class, 'index'])->name('bookings.index');
+            Route::get('bookings/{booking}', [BookingController::class, 'show'])->name('bookings.show')->whereNumber('booking');
+
             Route::get('topups', [TopupController::class, 'index'])->name('topups.index');
             Route::post('topups/{topup}/approve', [TopupController::class, 'approve'])->name('topups.approve');
             Route::post('topups/{topup}/reject', [TopupController::class, 'reject'])->name('topups.reject');

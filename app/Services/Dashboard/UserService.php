@@ -2,21 +2,21 @@
 namespace App\Services\Dashboard;
 
 use App\Models\User;
+use App\Services\Dashboard\Concerns\ManagesAccounts;
 use App\Traits\HasImage;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 
 class UserService
 {
-    use HasImage;
+    use HasImage, ManagesAccounts;
     public function __construct(public User $user)
     {}
 
     public function index()
     {
-
-        return $this->user->whereNot('id', auth()->user()->id)->whereHas('roles')->latest()->paginate(10);
+        return $this->accounts()->with('roles')->latest()->paginate(10);
     }
 
     public function create()
@@ -36,12 +36,8 @@ class UserService
 
         $user = $this->user->create($data);
 
-        if (isset($data['role_id'])) {
-            DB::table('model_has_roles')->insert([
-                'model_type' => 'App\\Models\\User',
-                'model_id'   => $user->id,
-                'role_id'    => $data['role_id'],
-            ]);
+        if (! empty($data['role_id'])) {
+            $user->syncRoles([(int) $data['role_id']]);
         }
 
         return $user;
@@ -49,48 +45,29 @@ class UserService
 
     public function show($id)
     {
-        return $this->user->findOrFail($id);
+        return $this->find($id);
     }
 
     public function update($id, $data)
     {
-        $user = $this->user->findOrFail($id);
+        $user = $this->find($id);
 
-        $data['password'] = $data['password'] ? Hash::make($data['password']) : $user->password;
+        $data['password'] = ! empty($data['password']) ? Hash::make($data['password']) : $user->password;
         if (isset($data['image'])) {
             $data['image'] = $this->saveImage($data['image'], 'user');
         } else {
             $data['image'] = $user->image;
         }
         $user->update($data);
-        if (isset($data['role_id']) && ! empty($data['role_id'])) {
-            $criteria   = ['model_id' => $user->id];
-            $attributes = [
-                'model_type' => 'App\\Models\\User',
-                'model_id'   => $user->id,
-                'role_id'    => $data['role_id'],
-            ];
-            DB::table('model_has_roles')->updateOrInsert($criteria, $attributes);
-        } else {
-            DB::table('model_has_roles')->where('model_id', $user->id)->delete();
-        }
+        $user->syncRoles(empty($data['role_id']) ? [] : [(int) $data['role_id']]);
 
         return $user;
 
     }
 
-    public function destroy($id)
+    /** Dashboard users (admins and assistants), never the signed-in admin: their own account is edited from the profile page. */
+    protected function accounts(): Builder
     {
-        $user = $this->user->findOrFail($id);
-
-        $user->delete();
-
-        return $user;
+        return $this->user->newQuery()->whereNull('type')->whereKeyNot(auth()->id());
     }
-
-    public function bulkDelete($ids)
-    {
-        return $this->user->whereIn('id', $ids)->delete();
-    }
-
 }

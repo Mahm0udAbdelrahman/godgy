@@ -12,7 +12,6 @@ use App\Models\User;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Dashboard\Gym\StoreGymRequest;
 use App\Http\Requests\Dashboard\Gym\UpdateGymRequest;
-use Illuminate\Support\Facades\Session;
 use App\Http\Requests\Dashboard\User\{StoreUserRequest, UpdateUserRequest};
 use App\Services\Dashboard\GymService;
 
@@ -53,7 +52,7 @@ class GymController extends Controller implements HasMiddleware
         $data = $request->validate(StoreGymRequest::gymRules(), [], (new StoreGymRequest)->attributes());
         $this->gymService->storeGym($owner, $data['gym']);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Gym created successfully')]);
+        $this->flash(__('Gym created successfully'));
         return redirect()->route('Admin.gyms.show', $owner);
     }
 
@@ -68,7 +67,7 @@ class GymController extends Controller implements HasMiddleware
         $data = $storeGymRequest->validated();
         $this->gymService->store($data);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Gym created successfully')]);
+        $this->flash(__('Gym created successfully'));
         return redirect()->route('Admin.gyms.index');
     }
 
@@ -78,9 +77,10 @@ class GymController extends Controller implements HasMiddleware
         return view('dashboard.pages.gyms.show', compact('gym'));
     }
 
-    public function edit(User $gym)
+    public function edit($id)
     {
-  
+        $gym = $this->gymService->find($id);
+
         return view('dashboard.pages.gyms.edit', compact('gym'));
     }
 
@@ -89,7 +89,7 @@ class GymController extends Controller implements HasMiddleware
 
         $data = $updateGymRequest->validated();
         $this->gymService->update($id, $data);
-        Session::flash('message', ['type' => 'success', 'text' => __('Gym updated successfully')]);
+        $this->flash(__('Gym updated successfully'));
         return redirect()->route('Admin.gyms.index');
     }
 
@@ -97,17 +97,20 @@ class GymController extends Controller implements HasMiddleware
     {
         $this->gymService->destroy($id);
 
-        return redirect()->route('Admin.gyms.index')->with('success', 'Gym Successfully.');
+        $this->flash(__('Deleted successfully'));
+
+        return redirect()->route('Admin.gyms.index');
     }
 
     public function bulkDelete(Request $request)
     {
-        $request->validate([
-            'ids' => 'required|array',
+        $data = $request->validate([
+            'ids'   => 'required|array',
+            'ids.*' => 'integer',
         ]);
 
-        $this->gymService->bulkDelete($request->ids);
+        $count = $this->gymService->bulkDelete($data['ids']);
 
-        return redirect()->back()->with('success', 'Gym deleted successfully');
+        return $this->done(trans_choice(':count account deleted.|:count accounts deleted.', $count, ['count' => $count]));
     }
 }

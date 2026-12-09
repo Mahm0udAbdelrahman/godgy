@@ -9,7 +9,6 @@ use App\Traits\HasImage;
 use Illuminate\Http\Request;
 use App\Models\User;
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Session;
 use App\Http\Requests\Dashboard\Trainee\{StoreTraineeRequest, UpdateTraineeRequest};
 use App\Services\Dashboard\TraineeService;
 
@@ -37,7 +36,7 @@ class TraineeController extends Controller implements HasMiddleware
         $data = $storeTraineeRequest->validated();
         $this->traineeService->store($data);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Trainee created successfully')]);
+        $this->flash(__('Trainee created successfully'));
         return redirect()->route('Admin.trainees.index');
     }
 
@@ -47,8 +46,10 @@ class TraineeController extends Controller implements HasMiddleware
         return view('dashboard.pages.trainees.show', compact('trainee'));
     }
 
-    public function edit(User $trainee)
+    public function edit($id)
     {
+        $trainee = $this->traineeService->find($id);
+
         return view('dashboard.pages.trainees.edit', compact('trainee'));
     }
 
@@ -57,7 +58,7 @@ class TraineeController extends Controller implements HasMiddleware
 
         $data = $updateTraineeRequest->validated();
         $this->traineeService->update($id, $data);
-        Session::flash('message', ['type' => 'success', 'text' => __('Trainee updated successfully')]);
+        $this->flash(__('Trainee updated successfully'));
         return redirect()->route('Admin.trainees.index');
     }
 
@@ -65,17 +66,20 @@ class TraineeController extends Controller implements HasMiddleware
     {
         $this->traineeService->destroy($id);
 
-        return redirect()->route('Admin.trainees.index')->with('success', 'Trainee Successfully.');
+        $this->flash(__('Deleted successfully'));
+
+        return redirect()->route('Admin.trainees.index');
     }
 
     public function bulkDelete(Request $request)
     {
-        $request->validate([
-            'ids' => 'required|array',
+        $data = $request->validate([
+            'ids'   => 'required|array',
+            'ids.*' => 'integer',
         ]);
 
-        $this->traineeService->bulkDelete($request->ids);
+        $count = $this->traineeService->bulkDelete($data['ids']);
 
-        return redirect()->back()->with('success', 'trainees deleted successfully');
+        return $this->done(trans_choice(':count account deleted.|:count accounts deleted.', $count, ['count' => $count]));
     }
 }

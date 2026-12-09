@@ -396,6 +396,17 @@ textarea.g-input { height: auto; padding: 12px 14px; resize: vertical; }
 .g-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .g-detail__actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 
+/* ---- Filters, facts, small cell notes ---------------------------------- */
+.g-filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
+.g-filters__actions { display: flex; gap: 8px; }
+.g-panel__head--wrap { flex-wrap: wrap; gap: 10px; }
+.g-tabs--wrap { flex-wrap: wrap; }
+.g-cell-note { font-size: 12px; color: var(--muted); }
+.g-facts th { width: 38%; white-space: nowrap; }
+.g-stars { font-size: 20px; color: var(--brand-ink); }
+.g-stars__off { color: var(--muted); }
+.g-pager-row { direction: ltr; padding: 12px 18px; border-top: 1px solid var(--line); }
+
 /* ---- Support thread ----------------------------------------------------- */
 .g-support { display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 14px; align-items: stretch; }
 .g-thread { display: flex; flex-direction: column; min-height: 560px; }

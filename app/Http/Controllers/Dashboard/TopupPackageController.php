@@ -8,7 +8,6 @@ use App\Services\AuditLogger;
 use App\Traits\HasResourcePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
-use Illuminate\Support\Facades\Session;
 
 /**
  * The three credit packages gym owners can buy.
@@ -30,7 +29,7 @@ class TopupPackageController extends Controller implements HasMiddleware
     {
         $package = TopupPackage::create($this->validated($request));
         AuditLogger::log('topup_package_created', $package, [], $package->toArray());
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }
@@ -40,7 +39,7 @@ class TopupPackageController extends Controller implements HasMiddleware
         $old = $topupPackage->toArray();
         $topupPackage->update($this->validated($request));
         AuditLogger::log('topup_package_updated', $topupPackage, $old, $topupPackage->toArray());
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }
@@ -49,7 +48,7 @@ class TopupPackageController extends Controller implements HasMiddleware
     {
         AuditLogger::log('topup_package_disabled', $topupPackage);
         $topupPackage->update(['is_active' => false]);
-        Session::flash('message', ['type' => 'success', 'text' => __('Package disabled')]);
+        $this->flash(__('Package disabled'));
 
         return back();
     }

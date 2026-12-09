@@ -9,14 +9,16 @@ use App\Models\Gym;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\WalletService;
+use App\Services\Dashboard\Concerns\ManagesAccounts;
 use App\Traits\HasImage;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 
 class GymService
 {
-    use HasImage;
+    use HasImage, ManagesAccounts;
     public function __construct(public User $user) {}
 
     public function index()
@@ -79,14 +81,14 @@ class GymService
 
     public function show($id)
     {
-        return $this->user->findOrFail($id);
+        return $this->find($id);
     }
 
     public function update($id, $data)
     {
-        $user = $this->user->findOrFail($id);
+        $user = $this->find($id);
 
-        $data['password'] = $data['password'] ? Hash::make($data['password']) : $user->password;
+        $data['password'] = ! empty($data['password']) ? Hash::make($data['password']) : $user->password;
         if (isset($data['image'])) {
             $data['image'] = $this->saveImage($data['image'], 'user');
         } else {
@@ -97,17 +99,9 @@ class GymService
         return $user;
     }
 
-    public function destroy($id)
+    /** Gym owner accounts only. */
+    protected function accounts(): Builder
     {
-        $user = $this->user->findOrFail($id);
-
-        $user->delete();
-
-        return $user;
-    }
-
-    public function bulkDelete($ids)
-    {
-        return $this->user->whereIn('id', $ids)->delete();
+        return $this->user->newQuery()->gyms();
     }
 }

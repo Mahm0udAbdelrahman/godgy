@@ -44,7 +44,9 @@ class NotificationController extends Controller
         $notification = $user->notifications()->findOrFail($id);
         $notification->delete();
 
-        return redirect()->route('Admin.notifications')->with('success', 'Deleted Notification');
+        $this->flash(__('Notification deleted.'));
+
+        return redirect()->route('Admin.notifications');
     }
 
     public function delete()

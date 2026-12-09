@@ -9,23 +9,10 @@ use App\Models\Gym;
 use App\Models\PlatformTransaction;
 use App\Models\User;
 use App\Models\Wallet;
-use App\Services\AuditLogger;
 use App\Services\SettingService;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Session;
-use Spatie\Permission\Models\Role;
 
 class HomeController extends Controller
 {
-    /**
-     * Models that may be deleted through the generic confirm-delete route,
-     * mapped to the permission required to delete them.
-     */
-    private const DELETABLE = [
-        'user' => [User::class, 'users-delete'],
-        'role' => [Role::class, 'roles-delete'],
-    ];
-
     /**
      * Overview page (GODGY admin template · A1).
      */
@@ -77,29 +64,5 @@ class HomeController extends Controller
             'platformIncome'   => (float) PlatformTransaction::sum('amount'),
             'gymOwners'        => User::query()->gyms()->count(),
         ]);
-    }
-
-    public function confirmDelete($model, $id)
-    {
-        abort_unless(isset(self::DELETABLE[$model]), 404);
-        [$class, $permission] = self::DELETABLE[$model];
-        abort_unless(auth()->user()->can($permission), 403);
-
-        $data = $class::findOrFail($id);
-
-        if ($model === 'role') {
-            $data->revokePermissionTo($data->permissions);
-        }
-
-        if ($model === 'user') {
-            abort_if($data->id === auth()->id(), 422, __('You cannot delete your own account'));
-            DB::table('model_has_roles')->where('model_id', $id)->delete();
-        }
-
-        AuditLogger::log('deleted', $data);
-        $data->delete();
-        Session::flash('message', ['type' => 'success', 'text' => __('Deleted successfully')]);
-
-        return redirect()->back();
     }
 }

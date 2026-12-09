@@ -9,7 +9,6 @@ use App\Services\MarketingService;
 use App\Traits\HasResourcePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
-use Illuminate\Support\Facades\Session;
 
 /**
  * Marketing ads waiting for publish confirmation, and user reports on gyms / ads.
@@ -37,7 +36,7 @@ class MarketingAdController extends Controller implements HasMiddleware
     public function publish(MarketingAd $marketingAd)
     {
         $this->marketing->publish($marketingAd);
-        Session::flash('message', ['type' => 'success', 'text' => __('Ad published')]);
+        $this->flash(__('Ad published'));
 
         return back();
     }
@@ -46,7 +45,7 @@ class MarketingAdController extends Controller implements HasMiddleware
     {
         $data = $request->validate(['note' => 'nullable|string|max:255']);
         $this->marketing->reject($marketingAd, $data['note'] ?? null);
-        Session::flash('message', ['type' => 'success', 'text' => __('Ad rejected')]);
+        $this->flash(__('Ad rejected'));
 
         return back();
     }
@@ -54,7 +53,7 @@ class MarketingAdController extends Controller implements HasMiddleware
     public function closeReport(Report $report)
     {
         $report->update(['status' => 'closed']);
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }

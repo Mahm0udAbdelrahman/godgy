@@ -47,7 +47,7 @@ class RoleController extends Controller implements HasMiddleware
         $role = Role::create($request->validated());
         $role->syncPermissions($permissions);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Role created successfully')]);
+        $this->flash(__('Role created successfully'));
         return redirect()->route('Admin.roles.index');
     }
 
@@ -75,7 +75,7 @@ class RoleController extends Controller implements HasMiddleware
         $role->update(['name' => $request->name]);
         $role->syncPermissions($permissions);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Role updated successfully')]);
+        $this->flash(__('Role updated successfully'));
         return redirect()->route('Admin.roles.index');
     }
 

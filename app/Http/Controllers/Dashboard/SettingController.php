@@ -11,7 +11,6 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Session;
 
 /**
  * Platform settings: OTP switch, commissions, freeze & sale fees, feature switches,
@@ -58,7 +57,7 @@ class SettingController extends Controller implements HasMiddleware
         $this->settings->set($data);
         AuditLogger::log('settings_updated', null, array_diff_assoc(array_map('strval', $old), array_map('strval', $this->settings->all())), array_diff_assoc(array_map('strval', $this->settings->all()), array_map('strval', $old)));
 
-        Session::flash('message', ['type' => 'success', 'text' => __('Settings saved')]);
+        $this->flash(__('Settings saved'));
 
         return back();
     }
@@ -147,6 +146,8 @@ class SettingController extends Controller implements HasMiddleware
             }
         });
 
-        return redirect()->route('Admin.settings.commissions')->with('status', __('Settings saved.'));
+        $this->flash(__('Settings saved.'));
+
+        return redirect()->route('Admin.settings.commissions');
     }
 }

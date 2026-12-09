@@ -31,7 +31,7 @@ class DashboardPagesTest extends TestCase
             '/admin/services', '/admin/settings', '/admin/locations', '/admin/finance/wallets', "/admin/finance/wallets/{$walletId}",
             '/admin/finance/revenue', '/admin/tickets', '/admin/marketing-ads', '/admin/audit-logs', '/admin/send_notifications',
             '/admin/send_notifications/create', '/admin/users', '/admin/trainees', '/admin/gyms', '/admin/roles',
-            '/admin/settings/commissions', '/admin/switches', "/admin/gym-requests?status=approved&gym={$gymId}",
+            '/admin/settings/commissions', '/admin/switches', '/admin/bookings', "/admin/gym-requests?status=approved&gym={$gymId}",
             '/admin/topups?status=approved', '/admin/tickets?status=closed', '/admin/gym-requests?search=a', '/admin/profile',
         ];
 
@@ -48,6 +48,41 @@ class DashboardPagesTest extends TestCase
 
         $trainee = User::where('type', UserTypeEnum::TRAINEE)->first();
         $this->actingAs($trainee)->get('/admin/settings')->assertForbidden();
+    }
+
+    public function test_admin_sees_bookings_and_booking_details(): void
+    {
+        $this->seed([PermissionSeeder::class, AdminSeeder::class, LocationSeeder::class, CatalogSeeder::class, DemoSeeder::class]);
+        $this->withoutMiddleware([
+            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
+            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
+        ]);
+        $admin = User::where('email', env('ADMIN_EMAIL', 'admin@admin.com'))->first();
+        $trainee = User::where('type', UserTypeEnum::TRAINEE)->first();
+        $service = \App\Models\GymService::first();
+
+        $make = fn (string $status, array $extra = []) => \App\Models\Booking::create(array_merge([
+            'code' => 'BK' . random_int(10000, 99999), 'trainee_id' => $trainee->id, 'gym_id' => $service->gym_id, 'gym_service_id' => $service->id,
+            'booking_date' => today(), 'tier' => 'peak', 'window_starts_at' => '18:00:00', 'window_ends_at' => '22:00:00',
+            'price' => 120, 'status' => $status,
+        ], $extra));
+
+        $disputed = $make('disputed', ['checked_in_at' => now(), 'disputed_at' => now(), 'dispute_reason' => 'Paid twice']);
+        $make('completed');
+        $make('booked');
+        \App\Models\CashPayment::create([
+            'gym_id' => $service->gym_id, 'trainee_id' => $trainee->id, 'payable_type' => $disputed->getMorphClass(), 'payable_id' => $disputed->id,
+            'amount' => 120, 'commission_rate' => 10, 'commission_amount' => 12, 'status' => 'pending',
+        ]);
+
+        $this->actingAs($admin)->get('/admin/bookings')->assertOk()->assertSee($trainee->name)->assertSee($disputed->code);
+        $this->actingAs($admin)->get("/admin/bookings?status=disputed&gym_id={$service->gym_id}&q=" . urlencode($trainee->name) . '&from=' . today()->toDateString())
+            ->assertOk()->assertSee($disputed->code);
+        $this->actingAs($admin)->get('/admin/bookings?q=nobody-matches')->assertOk()->assertDontSee($disputed->code);
+        $this->actingAs($admin)->get("/admin/bookings/{$disputed->id}")->assertOk()
+            ->assertSee('Paid twice')->assertSee($trainee->name)->assertSee($disputed->gym->name_ar);
+
+        $this->actingAs($trainee)->get('/admin/bookings')->assertForbidden();
     }
 
     public function test_admin_creates_owner_with_gym_and_adds_another_gym(): void

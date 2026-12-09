@@ -13,7 +13,7 @@ class PermissionSeeder extends Seeder
     public const MODULES = [
         'users', 'roles', 'notifications', 'send_notifications', 'gyms', 'trainees',
         'gym_requests', 'topups', 'topup_packages', 'services', 'settings', 'locations',
-        'wallets', 'tickets', 'marketing_ads', 'audit_logs',
+        'wallets', 'tickets', 'bookings', 'marketing_ads', 'audit_logs',
     ];
 
     public function run(): void

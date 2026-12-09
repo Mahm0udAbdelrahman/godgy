@@ -10,7 +10,6 @@ use App\Services\AuditLogger;
 use App\Traits\HasResourcePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
-use Illuminate\Support\Facades\Session;
 
 /**
  * Countries, governorates (with the switch that opens the service there) and regions.
@@ -50,7 +49,7 @@ class LocationController extends Controller implements HasMiddleware
         };
 
         AuditLogger::log($data['kind'] . '_created', $model);
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }
@@ -69,7 +68,7 @@ class LocationController extends Controller implements HasMiddleware
 
         $model->update(['is_active' => ! $model->is_active]);
         AuditLogger::log($kind . '_toggled', $model, [], ['is_active' => $model->is_active]);
-        Session::flash('message', ['type' => 'success', 'text' => __('Saved.')]);
+        $this->flash(__('Saved.'));
 
         return back();
     }

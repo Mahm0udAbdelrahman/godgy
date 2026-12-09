@@ -10,6 +10,7 @@
         ],
         __('Platform') => [
             ['route' => 'Admin.gym_requests.index',    'active' => 'Admin.gym_requests.*',    'label' => __('Gym approvals'),          'icon' => 'check-square', 'can' => 'gym_requests-index',       'badge' => $counts['gyms_pending'] ?? 0],
+            ['route' => 'Admin.bookings.index',        'active' => 'Admin.bookings.*',        'label' => __('Bookings'),               'icon' => 'calendar',     'can' => 'bookings-index',           'badge' => null],
             ['route' => 'Admin.topups.index',          'active' => 'Admin.topups.*',          'label' => __('Finance & top-ups'),      'icon' => 'card',         'can' => 'topups-index',             'badge' => $counts['topups_pending'] ?? 0],
             ['route' => 'Admin.finance.wallets',       'active' => 'Admin.finance.*',         'label' => __('Balances & Revenue'),     'icon' => 'wallet',       'can' => 'wallets-index',            'badge' => null],
             ['route' => 'Admin.settings.commissions',  'active' => 'Admin.settings.commissions', 'label' => __('Commissions & fees'),  'icon' => 'sliders',      'can' => 'settings-index',           'badge' => null],

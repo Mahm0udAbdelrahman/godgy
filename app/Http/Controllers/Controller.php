@@ -17,8 +17,16 @@ abstract class Controller
             return response()->json(['message' => $message], $type === 'success' ? $status : max($status, 422));
         }
 
-        Session::flash('message', ['type' => $type, 'text' => $message]);
+        $this->flash($message, $type);
 
         return back();
+    }
+
+    /**
+     * Queue a toast for the next dashboard page (read by layouts/flash.blade.php).
+     */
+    protected function flash(string $message, string $type = 'success'): void
+    {
+        Session::flash('message', ['type' => $type, 'text' => $message]);
     }
 }

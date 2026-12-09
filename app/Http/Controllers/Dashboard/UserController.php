@@ -10,7 +10,6 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use App\Models\User;
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Session;
 use App\Http\Requests\Dashboard\User\{StoreUserRequest, UpdateUserRequest};
 use App\Services\Dashboard\UserService;
 
@@ -39,7 +38,7 @@ class UserController extends Controller implements HasMiddleware
         $data = $storeUserRequest->validated();
         $this->userService->store($data);
 
-        Session::flash('message', ['type' => 'success', 'text' => __('User created successfully')]);
+        $this->flash(__('User created successfully'));
         return redirect()->route('Admin.users.index');
     }
 
@@ -49,8 +48,9 @@ class UserController extends Controller implements HasMiddleware
         return view('dashboard.pages.users.show', compact('user'));
     }
 
-    public function edit(User $user)
+    public function edit($id)
     {
+        $user  = $this->userService->find($id);
         $roles = $this->userService->create();
         return view('dashboard.pages.users.edit', compact('user', 'roles'));
     }
@@ -60,7 +60,7 @@ class UserController extends Controller implements HasMiddleware
 
         $data = $updateUserRequest->validated();
         $this->userService->update($id, $data);
-        Session::flash('message', ['type' => 'success', 'text' => __('User updated successfully')]);
+        $this->flash(__('User updated successfully'));
         return redirect()->route('Admin.users.index');
     }
 
@@ -68,18 +68,21 @@ class UserController extends Controller implements HasMiddleware
     {
         $this->userService->destroy($id);
 
-        return redirect()->route('Admin.users.index')->with('success', 'User Successfully.');
+        $this->flash(__('Deleted successfully'));
+
+        return redirect()->route('Admin.users.index');
     }
 
     public function bulkDelete(Request $request)
     {
-        $request->validate([
-            'ids' => 'required|array',
+        $data = $request->validate([
+            'ids'   => 'required|array',
+            'ids.*' => 'integer',
         ]);
 
-        $this->userService->bulkDelete($request->ids);
+        $count = $this->userService->bulkDelete($data['ids']);
 
-        return redirect()->back()->with('success', 'Users deleted successfully');
+        return $this->done(trans_choice(':count account deleted.|:count accounts deleted.', $count, ['count' => $count]));
     }
 
     /**
@@ -117,6 +120,8 @@ class UserController extends Controller implements HasMiddleware
 
         $user->update($attributes);
 
-        return redirect()->route('Admin.profile')->with('status', __('Profile updated.'));
+        $this->flash(__('Profile updated.'));
+
+        return redirect()->route('Admin.profile');
     }
 }

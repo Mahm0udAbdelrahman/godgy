@@ -3,14 +3,16 @@ namespace App\Services\Dashboard;
 
 use App\Enums\UserTypeEnum;
 use App\Models\User;
+use App\Services\Dashboard\Concerns\ManagesAccounts;
 use App\Traits\HasImage;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 
 class TraineeService
 {
-    use HasImage;
+    use HasImage, ManagesAccounts;
     public function __construct(public User $user)
     {}
 
@@ -43,14 +45,14 @@ class TraineeService
 
     public function show($id)
     {
-        return $this->user->findOrFail($id);
+        return $this->find($id);
     }
 
     public function update($id, $data)
     {
-        $user = $this->user->findOrFail($id);
+        $user = $this->find($id);
 
-        $data['password'] = $data['password'] ? Hash::make($data['password']) : $user->password;
+        $data['password'] = ! empty($data['password']) ? Hash::make($data['password']) : $user->password;
         if (isset($data['image'])) {
             $data['image'] = $this->saveImage($data['image'], 'user');
         } else {
@@ -63,18 +65,9 @@ class TraineeService
 
     }
 
-    public function destroy($id)
+    /** Trainee accounts only. */
+    protected function accounts(): Builder
     {
-        $user = $this->user->findOrFail($id);
-
-        $user->delete();
-
-        return $user;
+        return $this->user->newQuery()->trainees();
     }
-
-    public function bulkDelete($ids)
-    {
-        return $this->user->whereIn('id', $ids)->delete();
-    }
-
 }
