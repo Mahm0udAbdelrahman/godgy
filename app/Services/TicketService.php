@@ -40,7 +40,7 @@ class TicketService
         $ticket->update(['status' => $isAdmin ? TicketStatusEnum::ANSWERED : TicketStatusEnum::OPEN]);
 
         if ($isAdmin) {
-            Notifier::send($ticket->user, 'ticket_replied', ['subject' => $ticket->subject], ['ticket_id' => $ticket->id]);
+            Notifier::users($ticket->user, 'ticket_replied', ['subject' => (string) $ticket->subject], ['subject' => $ticket, 'suffix' => (string) now()->timestamp, 'data' => ['ticket_id' => $ticket->id]]);
         }
 
         return $ticket->load('messages');

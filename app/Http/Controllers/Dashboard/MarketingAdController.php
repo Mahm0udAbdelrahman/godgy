@@ -53,6 +53,14 @@ class MarketingAdController extends Controller implements HasMiddleware
     public function closeReport(Report $report)
     {
         $report->update(['status' => 'closed']);
+
+        // the queue item leaves the Open tab once no report on the ad is open
+        $open = \App\Models\Report::where('reportable_type', $report->reportable_type)->where('reportable_id', $report->reportable_id)
+            ->where('status', '!=', 'closed')->exists();
+        if (! $open && $report->reportable) {
+            \App\Services\Notifier::handled('ad_reported', $report->reportable);
+        }
+
         $this->flash(__('Saved.'));
 
         return back();

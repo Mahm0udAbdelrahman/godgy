@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Helpers\SendNotificationHelper;
+use App\Models\DeviceToken;
 use App\Models\User;
 use App\Notifications\AppNotification;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -48,15 +49,18 @@ class BroadcastNotification implements ShouldQueue
                 'type'            => AppNotification::class,
                 'notifiable_type' => $user->getMorphClass(),
                 'notifiable_id'   => $user->getKey(),
+                'audience'        => $user->isTrainee() ? 'trainee' : 'gym',
+                'priority'        => 'normal',
                 'data'            => json_encode($notification->toArray($user), JSON_UNESCAPED_UNICODE),
                 'read_at'         => null,
                 'created_at'      => $now,
                 'updated_at'      => $now,
             ])->all());
 
-            foreach ($users->groupBy(fn (User $user) => $user->locale === 'en' ? 'en' : 'ar') as $locale => $group) {
-                $push->sendNotification($this->payload, $group->pluck('fcm_token')->all(), $locale);
-            }
+            // every phone of every user, in the phone's language
+            DeviceToken::whereIn('user_id', $users->modelKeys())->get(['token', 'locale'])
+                ->groupBy('locale')
+                ->each(fn ($group, $locale) => $push->sendNotification($this->payload, $group->pluck('token')->all(), $locale));
         });
     }
 }

@@ -86,6 +86,15 @@ class MarketingService
                 $this->recordRevenue($ad);
             }
 
+            $transfer = $method === MarketingPaymentMethodEnum::MANUAL_TRANSFER;
+            Notifier::admins($transfer ? 'ad_submitted_transfer' : 'ad_submitted', [
+                'title'     => $ad->title,
+                'author'    => self::authorName($user),
+                'days'      => $days,
+                'fee'       => (int) round((float) $fee),
+                'reference' => (string) ($ad->transfer_reference ?: '—'),
+            ], ['subject' => $ad, 'route_params' => [], 'data' => ['ad_id' => $ad->id, 'amount' => (int) round((float) $fee)]]);
+
             return $ad;
         });
     }
@@ -122,7 +131,12 @@ class MarketingService
             AuditLogger::log('marketing_ad_published', $ad);
         });
 
-        Notifier::send($ad->user, 'marketing_published', ['title' => $ad->title], ['marketing_ad_id' => $ad->id]);
+        Notifier::users($ad->user, 'ad_live', [
+            'title' => $ad->title,
+            'days'  => (int) $ad->duration_days,
+            'until' => Notifier::date($ad->expires_at),
+        ], self::authorOptions($ad));
+        Notifier::handled('ad_submitted', $ad);
 
         return $ad;
     }
@@ -147,9 +161,34 @@ class MarketingService
             AuditLogger::log('marketing_ad_rejected', $ad, [], ['note' => $note]);
         });
 
-        Notifier::send($ad->user, 'marketing_rejected', ['title' => $ad->title], ['marketing_ad_id' => $ad->id]);
+        $refunded = $ad->payment_method === MarketingPaymentMethodEnum::PACKAGE && $ad->fee > 0;
+        Notifier::users($ad->user, $refunded ? 'ad_rejected_refunded' : 'ad_rejected', [
+            'title'  => $ad->title,
+            'reason' => Notifier::reason($note),
+            'fee'    => (int) round((float) $ad->fee),
+        ], self::authorOptions($ad));
+        Notifier::handled('ad_submitted', $ad);
 
         return $ad;
+    }
+
+    /**
+     * Ads by a trainee open the trainee marketing board; ads by an owner / staff open "my ads".
+     */
+    public static function authorOptions(MarketingAd $ad): array
+    {
+        return [
+            'subject' => $ad,
+            'link'    => $ad->user?->isTrainee() ? '/trainee/marketing' : '/owner/marketing',
+            'data'    => ['ad_id' => $ad->id],
+        ];
+    }
+
+    private static function authorName(User $user): array|string
+    {
+        $gym = $user->isTrainee() ? null : $user->walletOwner()?->ownedGyms()->first();
+
+        return $gym ? Notifier::name($gym) : (string) $user->name;
     }
 
     private function recordRevenue(MarketingAd $ad): void

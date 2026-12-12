@@ -57,7 +57,8 @@ class GymReviewController extends Controller implements HasMiddleware
         $gym->update(['status' => GymStatusEnum::APPROVED, 'rejection_reason' => null, 'reviewed_by' => auth()->id(), 'reviewed_at' => now()]);
 
         AuditLogger::log('gym_approved', $gym, ['status' => $old], ['status' => 'approved']);
-        Notifier::send($gym->owner, 'gym_approved', ['gym' => $gym->name_ar], ['gym_id' => $gym->id]);
+        Notifier::gym($gym, 'gym_approved', ['gym' => Notifier::name($gym)], ['subject' => $gym, 'suffix' => (string) $gym->reviewed_at?->timestamp]);
+        Notifier::handled(['gym_submitted', 'gym_resubmitted'], $gym);
         return $this->done(__('Gym approved and published.'));
     }
 
@@ -68,7 +69,9 @@ class GymReviewController extends Controller implements HasMiddleware
         $gym->update(['status' => GymStatusEnum::REJECTED, 'rejection_reason' => $data['reason'], 'reviewed_by' => auth()->id(), 'reviewed_at' => now()]);
 
         AuditLogger::log('gym_rejected', $gym, ['status' => $old], ['status' => 'rejected', 'reason' => $data['reason']]);
-        Notifier::send($gym->owner, 'gym_rejected', ['gym' => $gym->name_ar, 'reason' => $data['reason']], ['gym_id' => $gym->id]);
+        Notifier::gym($gym, 'gym_rejected', ['gym' => Notifier::name($gym), 'reason' => $data['reason']],
+            ['subject' => $gym, 'suffix' => (string) $gym->reviewed_at?->timestamp]);
+        Notifier::handled(['gym_submitted', 'gym_resubmitted'], $gym);
         return $this->done(__('Gym rejected. The owner has been notified.'));
     }
 
@@ -82,6 +85,9 @@ class GymReviewController extends Controller implements HasMiddleware
         $gym->update(['status' => $new]);
 
         AuditLogger::log('gym_status_changed', $gym, ['status' => $old], ['status' => $new->value]);
+        if ($new === GymStatusEnum::SUSPENDED) {
+            Notifier::gym($gym, 'gym_suspended', ['gym' => Notifier::name($gym)], ['subject' => $gym, 'suffix' => (string) now()->timestamp]);
+        }
         return $this->done($new === GymStatusEnum::SUSPENDED ? __('Gym suspended.') : __('Gym re-activated.'));
     }
 }

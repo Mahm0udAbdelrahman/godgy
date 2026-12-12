@@ -76,10 +76,11 @@ class SubscriptionService
             $this->requests->open(GymRequestTypeEnum::SUBSCRIPTION, $subscription->gym, $trainee, $renewal, $price,
                 __('Renewal · :plan · :window', ['plan' => $plan->displayName(), 'window' => $subscription->tier->label()]));
 
-            Notifier::send($subscription->gym->owner, 'new_subscription_request', [
+            Notifier::gym($subscription->gym, 'subscription_requested', [
                 'trainee' => $trainee->name,
-                'type'    => $subscription->type->label(),
-            ], ['subscription_id' => $renewal->id, 'for_owner' => true]);
+                'plan'    => Notifier::label('enums.' . $subscription->type->value),
+                'amount'  => (int) round((float) $price),
+            ], ['subject' => $renewal, 'data' => ['subscription_id' => $renewal->id, 'amount' => (int) round((float) $price)]]);
 
             return $subscription->fresh();
         });

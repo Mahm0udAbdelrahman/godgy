@@ -8,11 +8,15 @@ use App\Enums\ServiceKindEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Exceptions\BusinessException;
 use App\Models\Booking;
+use App\Models\Favorite;
 use App\Models\Gym;
+use App\Models\GymBlock;
 use App\Models\GymOffer;
 use App\Models\GymService;
 use App\Models\NegotiationOffer;
 use App\Models\Service;
+use App\Models\User;
+use App\Services\Notifier;
 use App\Services\SettingService;
 use App\Services\WalletService;
 use App\Support\ApiFormat as F;
@@ -183,7 +187,7 @@ class CatalogService
         }
 
         // the wallet row lock in debit() refuses a balance that dropped meanwhile
-        return DB::transaction(function () use ($gym, $items, $services, $reach, $days, $fee) {
+        $offers = DB::transaction(function () use ($gym, $items, $services, $reach, $days, $fee) {
             $until  = GymFacts::now()->startOfDay()->addDays($days)->subMinute()->utc();
             $offers = collect($items)->map(function ($item) use ($gym, $services, $reach, $days, $fee, $until) {
                 $service = $services->get($item['service_id']);
@@ -212,6 +216,43 @@ class CatalogService
 
             return $offers->each->load('services.priceTiers', 'services.service', 'gym.region');
         });
+
+        $this->notifyOffers($gym, $offers, $services);
+
+        return $offers;
+    }
+
+    /**
+     * Today's offers reach, by push, the trainees who favourited the gym or visited it in the
+     * last 60 days (low priority: quiet hours and the per-user rate limit apply). Everyone
+     * else in reach sees them on the Home "Today's offers" card.
+     */
+    private function notifyOffers(Gym $gym, $offers, $services): void
+    {
+        $first = $offers->first();
+        if (! $first) {
+            return;
+        }
+
+        $favourites = Favorite::where('favoritable_type', $gym->getMorphClass())->where('favoritable_id', $gym->id)->pluck('user_id');
+        $visitors   = Booking::where('gym_id', $gym->id)->where('status', BookingStatusEnum::COMPLETED)
+            ->where('updated_at', '>=', now()->subDays(60))->distinct()->pluck('trainee_id');
+        $blocked    = GymBlock::where('gym_id', $gym->id)->pluck('trainee_id');
+
+        $trainees = User::trainees()->where('is_active', true)
+            ->whereIn('id', $favourites->merge($visitors)->unique()->diff($blocked))
+            ->get();
+
+        $service = $services->get($first->services->first()?->id);
+        Notifier::users($trainees, 'offer', [
+            'gym'     => Notifier::name($gym),
+            'service' => (string) $first->title,
+            'price'   => (int) round((float) $first->price),
+            'regular' => $service ? (int) round(GymFacts::regularPrice($service)) : '',
+            'more'    => $offers->count() > 1
+                ? ['ar' => ' و' . ($offers->count() - 1) . ' عروض تانية', 'en' => ' and ' . ($offers->count() - 1) . ' more']
+                : '',
+        ], ['subject' => $gym, 'gym' => $gym, 'suffix' => 'offers-' . GymFacts::today(), 'data' => ['gym_id' => $gym->id]]);
     }
 
     /**

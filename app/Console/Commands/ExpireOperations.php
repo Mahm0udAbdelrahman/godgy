@@ -11,22 +11,19 @@ use App\Models\Booking;
 use App\Models\GymRequest;
 use App\Models\Subscription;
 use App\Models\SubscriptionFreeze;
-use App\Models\Wallet;
-use App\Services\Notifier;
-use App\Services\WalletService;
 use Illuminate\Console\Command;
 
 /**
  * Daily housekeeping: expire past bookings, finished subscriptions and freezes,
- * remind trainees before their subscription ends, and repeat low-balance alerts.
+ * and drop unpaid freeze requests.
  */
 class ExpireOperations extends Command
 {
     protected $signature = 'app:expire-operations';
 
-    protected $description = 'Expire past bookings, subscriptions and freezes; send reminders';
+    protected $description = 'Expire past bookings, subscriptions and freezes';
 
-    public function handle(WalletService $wallets): int
+    public function handle(): int
     {
         $bookings = Booking::where('status', BookingStatusEnum::BOOKED)
             ->whereDate('booking_date', '<', today())
@@ -52,15 +49,7 @@ class ExpireOperations extends Command
             ->whereHas('gym', fn ($q) => $q->where('is_open', true))
             ->update(['status' => SubscriptionStatusEnum::EXPIRED]);
 
-        Subscription::with(['trainee', 'gym'])
-            ->where('status', SubscriptionStatusEnum::ACTIVE)
-            ->whereBetween('ends_at', [now()->addDays(3)->startOfDay(), now()->addDays(3)->endOfDay()])
-            ->each(fn (Subscription $s) => Notifier::send($s->trainee, 'subscription_expiring', [
-                'gym' => $s->gym->translated('name'), 'days' => 3,
-            ], ['subscription_id' => $s->id]));
-
-        Wallet::with('user')->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
-            ->each(fn (Wallet $w) => $wallets->alertIfLow($w->user));
+        // Reminders (plan ending, low balance…) are sent by app:notification-reminders
 
         $this->info("Expired: {$bookings} bookings, {$subscriptions} subscriptions, {$freezes} freezes.");
 

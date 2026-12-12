@@ -8,12 +8,14 @@ use App\Http\Requests\V1\Auth\ProfileRequest;
 use App\Http\Resources\V1\GymResource;
 use App\Http\Resources\V1\ReviewResource;
 use App\Http\Resources\V1\UserResource;
+use App\Models\DeviceToken;
 use App\Models\Gym;
 use App\Models\Rating;
 use App\Services\Api\AccountService;
 use App\Traits\ApiV1Response;
 use App\Traits\HasImage;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * The signed-in account: profile, device token, account deletion, favourites and reviews.
@@ -58,11 +60,30 @@ class MeController extends Controller
         return $this->data(new UserResource($user->fresh()->load('staffMemberships')), __('Profile updated.'));
     }
 
+    /**
+     * Saves this phone's FCM token (upsert by token: a phone that changed account moves to it),
+     * in the language of Accept-Language, tied to the current session.
+     */
     public function deviceToken(DeviceTokenRequest $request)
     {
-        $request->user()->update(['fcm_token' => $request->fcm_token]);
+        $session = $request->user()->currentAccessToken();
+
+        DeviceToken::register($request->user(), $request->fcm_token, $request->platform, app()->getLocale(),
+            $session instanceof PersonalAccessToken ? $session->id : null);
 
         return $this->message(__('Saved.'));
+    }
+
+    /**
+     * Sign-out: the next account on this phone must not get this account's pushes.
+     */
+    public function forgetDeviceToken(Request $request)
+    {
+        $request->validate(['fcm_token' => ['required', 'string', 'max:500']]);
+
+        $request->user()->deviceTokens()->where('token_hash', DeviceToken::hashOf($request->fcm_token))->delete();
+
+        return $this->message(__('Removed.'));
     }
 
     /**

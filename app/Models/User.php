@@ -92,6 +92,11 @@ class User extends Authenticatable
         });
     }
 
+    public function deviceTokens()
+    {
+        return $this->hasMany(DeviceToken::class);
+    }
+
     public function wallet()
     {
         return $this->hasOne(Wallet::class);

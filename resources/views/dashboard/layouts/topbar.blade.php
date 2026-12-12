@@ -1,6 +1,6 @@
 @php
     $me = auth()->user();
-    $unread = $me->unreadNotifications()->count();
+    $unread = \App\Models\AdminNotification::open()->unreadBy($me)->count();
 @endphp
 <header class="g-topbar">
     <button type="button" class="g-icon-btn g-menu-btn" data-nav-toggle aria-controls="admin-nav" aria-expanded="false" aria-label="{{ __('Open menu') }}">
@@ -32,7 +32,7 @@
         @include('dashboard.partials.icon', ['name' => 'theme'])
     </button>
 
-    {{-- Notifications (kept from the previous dashboard) --}}
+    {{-- Admin work queue: open items not yet opened by this admin --}}
     <details class="g-pop">
         <summary class="g-icon-btn" aria-label="{{ __('Notifications') }}">
             @include('dashboard.partials.icon', ['name' => 'bell'])
@@ -43,10 +43,10 @@
         <div class="g-pop__menu">
             <div class="g-panel__head"><strong class="g-h2">{{ __('Notifications') }}</strong></div>
             <ul class="g-audit">
-                @forelse ($me->notifications()->latest()->take(5)->get() as $notification)
-                    <li class="{{ $notification->read_at ? 'is-read' : '' }}">
-                        <a href="{{ $notification->data['url'] ?? '#' }}?notification_id={{ $notification->id }}" class="mark-as-read" data-id="{{ $notification->id }}">
-                            <div class="g-audit__what">{{ $notification->data['message'] ?? __('No message') }}</div>
+                @forelse (\App\Models\AdminNotification::open()->orderByRaw("CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END")->latest()->take(5)->get() as $notification)
+                    <li class="{{ $notification->isReadBy($me) ? 'is-read' : '' }}">
+                        <a href="{{ route('Admin.notifications.open', $notification) }}">
+                            <div class="g-audit__what">{{ $notification->title() }}</div>
                             <div class="g-audit__who">{{ $notification->created_at->diffForHumans() }}</div>
                         </a>
                     </li>
@@ -55,6 +55,7 @@
                 @endforelse
             </ul>
             <div class="g-pop__foot">
+                <a href="{{ route('Admin.notifications') }}" class="g-btn g-btn--ghost g-btn--sm">{{ __('Work queue') }}</a>
                 <a href="{{ route('Admin.notifications.markAllRead') }}" class="g-btn g-btn--ghost g-btn--sm">{{ __('Read All') }}</a>
             </div>
         </div>

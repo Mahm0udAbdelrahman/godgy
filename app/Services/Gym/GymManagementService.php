@@ -91,6 +91,9 @@ class GymManagementService
             throw BusinessException::field('name', __('Add the gym name and area first.'));
         }
 
+        $resubmitted = $gym->status === GymStatusEnum::REJECTED;
+        $lastReason  = (string) $gym->rejection_reason;
+
         DB::transaction(function () use ($gym, $data) {
             $keep = [];
             foreach ($data['services'] as $setup) {
@@ -106,9 +109,17 @@ class GymManagementService
             ]);
         });
 
-        Notifier::send(User::whereNull('type')->whereHas('roles')->get(), 'gym_pending_review', ['gym' => $gym->name_ar], ['gym_id' => $gym->id]);
+        $gym = $gym->fresh(['owner', 'region']);
+        Notifier::admins($resubmitted ? 'gym_resubmitted' : 'gym_submitted', [
+            'gym'      => Notifier::name($gym),
+            'area'     => Notifier::name($gym->region),
+            'owner'    => (string) $gym->owner?->name,
+            'services' => $gym->services()->where('is_active', true)->count(),
+            'photos'   => $gym->images()->count(),
+            'reason'   => $lastReason,
+        ], ['subject' => $gym, 'suffix' => (string) $gym->submitted_at?->timestamp, 'data' => ['gym_id' => $gym->id]]);
 
-        return $gym->fresh();
+        return $gym;
     }
 
     private function upsertService(Gym $gym, array $setup): GymService
@@ -221,7 +232,9 @@ class GymManagementService
             return $gym;
         }
 
-        DB::transaction(function () use ($gym, $open) {
+        $days = 0;
+
+        DB::transaction(function () use ($gym, $open, &$days) {
             if (! $open) {
                 $gym->closures()->create(['closed_at' => now()]);
                 $gym->update(['is_open' => false]);
@@ -252,10 +265,42 @@ class GymManagementService
 
         AuditLogger::log($open ? 'gym_opened' : 'gym_closed', $gym);
 
-        $trainees = User::whereIn('id', Subscription::where('gym_id', $gym->id)->running()->pluck('trainee_id'))->get();
-        Notifier::send($trainees, $open ? 'gym_opened' : 'gym_closed', ['gym' => $gym->translated('name')], ['gym_id' => $gym->id]);
+        $this->notifyOpen($gym, $open, $days);
 
         return $gym->fresh();
+    }
+
+    /**
+     * Plan holders hear their plan is frozen for free / running again; the owner hears when
+     * a staff member flipped the switch; the admins see the closure.
+     */
+    private function notifyOpen(Gym $gym, bool $open, int $days): void
+    {
+        $name     = Notifier::name($gym);
+        $suffix   = (string) now()->timestamp;
+        $running  = Subscription::where('gym_id', $gym->id)->running();
+        $trainees = User::whereIn('id', (clone $running)->pluck('trainee_id'))->get();
+
+        Notifier::users($trainees, $open ? 'gym_reopened' : 'plan_frozen_gym_closed', ['gym' => $name, 'days' => $days],
+            ['subject' => $gym, 'gym' => $gym, 'suffix' => $suffix]);
+
+        $actor = auth()->user();
+        Notifier::gym($gym, 'gym_status_changed', [
+            'gym'   => $name,
+            'by'    => (string) $actor?->name,
+            'time'  => \App\Support\GymFacts::now()->format('H:i'),
+            'state' => $open ? ['ar' => 'فتح', 'en' => 'opened'] : ['ar' => 'قفل', 'en' => 'closed'],
+        ], ['subject' => $gym, 'suffix' => $suffix]);
+
+        if (! $open) {
+            $tomorrow = \App\Support\GymFacts::now()->addDay()->toDateString();
+            Notifier::admins('gym_closed', [
+                'gym'      => $name,
+                'plans'    => $running->count(),
+                'bookings' => $gym->bookings()->where('status', \App\Enums\BookingStatusEnum::BOOKED)
+                    ->whereBetween('booking_date', [\App\Support\GymFacts::today(), $tomorrow])->count(),
+            ], ['subject' => $gym, 'suffix' => $suffix, 'data' => ['gym_id' => $gym->id]]);
+        }
     }
 
     private function branchName(array $data): string

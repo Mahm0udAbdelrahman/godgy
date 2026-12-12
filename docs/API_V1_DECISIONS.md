@@ -86,10 +86,29 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 - "Today", booking windows and open/closed use `config('app.business_timezone')` (Africa/Cairo); timestamps are sent in UTC (`Z`).
 - Messages follow `Accept-Language` (`ar` / `en`). Arabic strings are in `lang/ar.json`, `lang/ar/*.php`.
 
+## Notifications (2026-12-12)
+
+Built to `docs/NOTIFICATIONS_SYSTEM.md` and `docs/NOTIFICATION_EVENTS.md` (the app team's proposal). Where the backend chose:
+
+- **id type (§12.1):** Laravel's `notifications` table stays; the wire `id` is its numeric `number` (no app change). New columns: `audience`, `gym_id`, `priority`, `dedupe_key` (unique), `pushed_at`. Both languages are stored; the API picks one from `Accept-Language`.
+- **One entry point:** `App\Services\Notifier` (`users`, `gym`, `wallet`, `admins`, `handled`) is called from the services instead of a Laravel event + listener per fact. The guarantees are the same: rows are written by a job dispatched after commit; the signed-in actor is skipped unless the key is a receipt; the dedupe key is `key:Subject:id:recipient[:suffix]`.
+- **Catalogue:** `config/notifications.php` (type, priority, deep link, staff permission, push or bell only); texts in `lang/{ar,en}/notify.php`. A wire `type` may have several keys when the text differs per recipient (e.g. `resale_completed` for buyer, seller and the gym ledger).
+- **Deep links (§12.2):** the §6 registry, confirmed. Old rows without a stored `deep_link` are mapped onto it (`/trainee/plans` → `/trainee/plan`, `/marketing` → `/owner/marketing`).
+- **Admin notifications (§12.3):** the shared queue (`admin_notifications`, one row per fact, per-admin `read_by`, shared `handled_at`). Dashboard page `/admin/notifications` (Open / Handled / All, filter by type, "Mark handled"); auto-handled on gym review, top-up review, ad review and closing an ad's last report. Live updates are broadcast on `private-admin` (`.notification.created`, `.notification.handled`); `BROADCAST_CONNECTION` must point at Reverb / Pusher for them to reach the browser (it is `log` today). SLA: re-raised as `high` once past `due_at`; daily 08:00 e-mail digest to admins with an e-mail.
+- **Push (§5):** FCM HTTP v1 through `kreait/firebase-php` (already installed), to every row of `device_tokens`, in each phone's language. `low` pushes wait for 08:00 inside quiet hours 23:00–08:00 and are limited to one per user per 6 h (§12.5, proposal values kept). Unregistered tokens are deleted. Existing `users.fcm_token` values were copied into `device_tokens`; the column is no longer read.
+- **`DELETE /me/device-token`** added. Revoking a Sanctum token (logout, staff removed, account deleted) drops its phones by foreign key.
+- **Owner opt-out per category (§12.4), notification settings endpoints:** not built yet.
+- **Cash approval timeout (§12.6):** reminders only (after 2 h, then once at 20:00); no auto-approve.
+- **Gym closed with bookings (§12.7):** bookings are not cancelled (unchanged behaviour), so `booking_cancelled_gym_closed` is not sent; plan holders get `plan_frozen_gym_closed`.
+- **Staff pushes (§12.8):** staff get pushes like the owner, filtered by permission and branch. No open-hours filter yet.
+- **Disputes:** the commission is already refunded at dispute time (existing rule), so the admin item says so. `dispute_resolved` needs the admin dispute endpoint and is not sent.
+- **Not sent because the trigger does not exist yet:** `membership_requested` (no trainee endpoint), `switch_locked` / `switch_unlocked` (no per-gym admin lock), `gym_edited`, `offer_rejected`, `booking_missed`.
+- **Blocking:** the trainee gets a neutral `booking_cancelled` for each booking that was dropped, never "you were blocked".
+- **Schedule:** `app:notification-reminders` every 15 min / 08:00 / 23:00 Cairo, `app:prune-notifications` nightly (90 / 180 days, handled admin items 90, phones unseen 60 days). The 3-day "subscription ending" reminder moved from `app:expire-operations` to `plan_expiring` (3 days and 1 day).
+
 ## Still open (not decided by the backend)
 
 - Google sign-in "new account" answer (§4.1): not sent; a first sign-in creates the account with the request's `role`.
-- Deep-link paths in notifications (§3.6).
 - Account deletion side effects for gyms, staff, balance and active plans (§8.13). The existing `AccountService` behaviour is unchanged.
 - How a bundle offer maps onto one booking (`offer_id` on `POST /bookings`, §4.6). New offers have one service, so `offer_id` books that service at the offer price.
 - Unblocking trainees and the trainee side of membership requests (§8.3).

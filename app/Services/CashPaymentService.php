@@ -89,10 +89,10 @@ class CashPaymentService
 
             $this->requests->close($booking, GymRequestStatusEnum::CONFIRMED, $receivedBy);
 
-            Notifier::send($booking->trainee, 'payment_pending', [
+            Notifier::users($booking->trainee, 'cash_approval', [
                 'amount' => (int) round($amountReceived),
-                'gym'    => $booking->gym->translated('name'),
-            ], ['booking_id' => $booking->id, 'deep_link' => '/trainee/bookings']);
+                'gym'    => Notifier::name($booking->gym),
+            ], ['subject' => $booking, 'data' => ['booking_id' => $booking->id, 'amount' => (int) round($amountReceived)]]);
 
             return $payment;
         });
@@ -140,10 +140,9 @@ class CashPaymentService
             }
         });
 
-        Notifier::send($booking->gym->owner, 'payment_confirmed', [
-            'amount'  => (int) round((float) $booking->price),
-            'trainee' => $trainee->name,
-        ], ['booking_id' => $booking->id, 'for_owner' => true]);
+        $amount = (int) round((float) ($this->latestFor($booking)?->amount_received ?? $booking->price));
+        Notifier::gym($booking->gym, 'cash_approved', ['amount' => $amount, 'trainee' => $trainee->name],
+            ['subject' => $booking, 'branch_id' => $booking->branch_id, 'data' => ['booking_id' => $booking->id, 'amount' => $amount]]);
 
         return $booking->fresh(\App\Services\Api\BookingService::relations());
     }
@@ -176,10 +175,23 @@ class CashPaymentService
             $booking->update(['status' => BookingStatusEnum::DISPUTED, 'disputed_at' => now(), 'dispute_reason' => $reason]);
         });
 
-        Notifier::send($booking->gym->owner, 'payment_rejected', [
-            'amount'  => (int) round((float) $booking->price),
+        $payment = $this->latestFor($booking);
+        $amount  = (int) round((float) ($payment?->amount_received ?? $booking->price));
+        $opts    = ['subject' => $booking, 'data' => ['booking_id' => $booking->id, 'amount' => $amount]];
+
+        Notifier::gym($booking->gym, 'cash_disputed', [
+            'amount'  => $amount,
             'trainee' => $trainee->name,
-        ], ['booking_id' => $booking->id, 'for_owner' => true]);
+            'reason'  => Notifier::reason($reason),
+        ], $opts + ['branch_id' => $booking->branch_id]);
+
+        Notifier::admins('cash_disputed', [
+            'booking'    => $booking->id,
+            'gym'        => Notifier::name($booking->gym),
+            'amount'     => $amount,
+            'commission' => (int) round((float) $payment?->commission_amount),
+            'reason'     => Notifier::reason($reason),
+        ], $opts);
 
         return $booking->fresh(\App\Services\Api\BookingService::relations());
     }

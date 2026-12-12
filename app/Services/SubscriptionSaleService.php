@@ -104,7 +104,7 @@ class SubscriptionSaleService
                 throw new BusinessException(__('This plan is already on the market.'));
             }
 
-            return SubscriptionSale::create([
+            $sale = SubscriptionSale::create([
                 'subscription_id'    => $subscription->id,
                 'seller_id'          => $seller->id,
                 'gym_id'             => $subscription->gym_id,
@@ -115,6 +115,19 @@ class SubscriptionSaleService
                 'buyer_fee_rate'     => $this->settings->get('sale_buyer_fee_rate'),
                 'status'             => SubscriptionSaleStatusEnum::LISTED,
             ]);
+
+            $params = [
+                'seller' => $seller->name,
+                'plan'   => Notifier::label('enums.' . $subscription->type->value),
+                'gym'    => Notifier::name($subscription->gym),
+                'price'  => $askingPrice,
+                'until'  => Notifier::date($subscription->ends_at),
+            ];
+            $opts = ['subject' => $sale, 'data' => ['listing_id' => $sale->id, 'amount' => $askingPrice]];
+            Notifier::users($seller, 'market', $params, $opts);
+            Notifier::gym($subscription->gym, 'resale_listed', $params, $opts);
+
+            return $sale;
         });
     }
 
@@ -127,18 +140,25 @@ class SubscriptionSaleService
             throw BusinessException::forbidden(__('Only the seller can withdraw a listing.'));
         }
 
-        DB::transaction(function () use ($sale) {
-            $sale = SubscriptionSale::whereKey($sale->id)->lockForUpdate()->first();
+        DB::transaction(function () use ($sale, $seller) {
+            $sale = SubscriptionSale::with(['gym', 'subscription', 'buyer'])->whereKey($sale->id)->lockForUpdate()->first();
             if (! in_array($sale->status, [SubscriptionSaleStatusEnum::LISTED, SubscriptionSaleStatusEnum::RESERVED], true)) {
                 throw new BusinessException(__('This listing can no longer be withdrawn.'));
             }
+            $reserved = $sale->status === SubscriptionSaleStatusEnum::RESERVED;
 
             $this->releaseOffer($sale);
             GymRequest::where('requestable_type', $sale->getMorphClass())->where('requestable_id', $sale->id)->pending()->delete();
             $sale->update(['status' => SubscriptionSaleStatusEnum::CANCELLED]);
-        });
 
-        Notifier::send($sale->buyer, 'sale_cancelled', [], ['subscription_sale_id' => $sale->id]);
+            // a reserved plan: the buyer must not pay for it, and reception drops the handover
+            if ($reserved) {
+                $params = ['seller' => $seller->name, 'plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym)];
+                $opts   = ['subject' => $sale, 'data' => ['listing_id' => $sale->id]];
+                Notifier::users($sale->buyer, 'listing_withdrawn', $params, $opts);
+                Notifier::gym($sale->gym, 'listing_withdrawn_gym', $params, $opts);
+            }
+        });
     }
 
     /**
@@ -167,7 +187,9 @@ class SubscriptionSaleService
                 'code'     => CodeGenerator::unique('resale_trials', 'code', 5, 'TR-'),
             ]);
 
-            Notifier::send($sale->seller, 'sale_trial', ['buyer' => $buyer->name], ['subscription_sale_id' => $sale->id]);
+            $opts = ['subject' => $trial, 'data' => ['listing_id' => $sale->id]];
+            Notifier::users($sale->seller, 'listing_trial_used', ['gym' => Notifier::name($sale->gym)], $opts);
+            Notifier::gym($sale->gym, 'resale_trial', ['seller' => $sale->seller?->name, 'code' => $trial->code], $opts);
 
             return $trial;
         });
@@ -194,10 +216,24 @@ class SubscriptionSaleService
         ]);
         $offer?->update(['used_at' => now()]);
 
-        $this->requests->open(GymRequestTypeEnum::RESALE, $sale->gym, $buyer, $sale, $fees['buyer_total'],
+        $request = $this->requests->open(GymRequestTypeEnum::RESALE, $sale->gym, $buyer, $sale, $fees['buyer_total'],
             __("Buys :seller's :plan", ['seller' => $sale->seller?->name, 'plan' => $sale->subscription?->type->label()]));
 
-        Notifier::send($sale->seller, 'sale_reserved', ['buyer' => $buyer->name], ['subscription_sale_id' => $sale->id]);
+        $params = [
+            'buyer'       => $buyer->name,
+            'seller'      => $sale->seller?->name,
+            'plan'        => Notifier::label('enums.' . $sale->subscription->type->value),
+            'gym'         => Notifier::name($sale->gym),
+            'price'       => (int) $price,
+            'buyer_total' => (int) $fees['buyer_total'],
+            'seller_net'  => (int) $fees['seller_net'],
+        ];
+        // a listing can be reserved again after the gym stopped a sale: one notice per reservation
+        $opts = ['subject' => $sale, 'suffix' => (string) ($offer?->id ?? $buyer->id), 'collapse' => 'listing-' . $sale->id,
+            'data' => ['listing_id' => $sale->id, 'request_id' => $request->id]];
+        Notifier::users($sale->seller, 'listing_reserved', $params, $opts);
+        Notifier::users($buyer, 'listing_reserved_buyer', $params, $opts);
+        Notifier::gym($sale->gym, 'resale_reserved', $params, $opts + ['id' => $request->id]);
     }
 
     /**
@@ -245,6 +281,16 @@ class SubscriptionSaleService
             }
             $sale->save();
 
+            $opts = ['subject' => $sale, 'suffix' => (string) ($sale->negotiation_offer_id ?? $sale->buyer_id), 'collapse' => 'listing-' . $sale->id,
+                'data' => ['listing_id' => $sale->id]];
+            $plan = Notifier::label('enums.' . $sale->subscription->type->value);
+
+            if ($step === 'buyer_paid') {
+                Notifier::users($sale->seller, 'resale_buyer_paid', [
+                    'gym'        => Notifier::name($sale->gym),
+                    'seller_net' => (int) round((float) $sale->agreed_price - (float) $sale->seller_fee),
+                ], $opts);
+            }
             if ($step !== 'transferred') {
                 return ['sale' => $sale, 'completed' => false, 'admin_share' => 0];
             }
@@ -275,7 +321,11 @@ class SubscriptionSaleService
             $sale->update(['status' => SubscriptionSaleStatusEnum::COMPLETED, 'seller_confirmed_at' => now()]);
             $this->requests->close($sale, GymRequestStatusEnum::CONFIRMED, $by);
 
-            Notifier::send([$sale->buyer, $sale->seller], 'sale_completed', [], ['subscription_sale_id' => $sale->id]);
+            $params = ['plan' => $plan, 'gym' => Notifier::name($sale->gym), 'price' => (int) round((float) $sale->agreed_price),
+                'until' => Notifier::date($original->ends_at), 'share' => $adminShare];
+            Notifier::users($sale->buyer, 'resale_completed_buyer', $params, $opts);
+            Notifier::users($sale->seller, 'resale_completed_seller', $params, $opts);
+            Notifier::gym($sale->gym, 'resale_fee_recorded', $params, ['subject' => $sale, 'data' => ['amount' => $adminShare]]);
 
             return ['sale' => $sale->fresh(), 'completed' => true, 'admin_share' => $adminShare];
         });
@@ -290,13 +340,29 @@ class SubscriptionSaleService
             throw new BusinessException(__('This request was already handled.'));
         }
 
+        $sale->loadMissing(['buyer', 'seller', 'gym', 'subscription']);
+        $buyer   = $sale->buyer;
+        $step    = $this->currentStep($sale);
+        $paid    = $sale->gym_confirmed_at !== null;   // the buyer's cash already moved
+        $attempt = $sale->negotiation_offer_id ?? $sale->buyer_id;
+
         $this->releaseOffer($sale);
         $sale->update([
             'buyer_id' => null, 'negotiation_offer_id' => null, 'agreed_price' => null, 'seller_fee' => 0, 'buyer_fee' => 0,
             'visit_code' => null, 'visit_used_at' => null, 'gym_confirmed_at' => null, 'buyer_confirmed_at' => null,
             'seller_paid_at' => null, 'transferred_at' => null, 'status' => SubscriptionSaleStatusEnum::LISTED,
         ]);
-        Notifier::send($sale->seller, 'sale_withdrawn', [], ['subscription_sale_id' => $sale->id]);
+
+        // one notice per reservation that was stopped (the listing may be reserved again later)
+        $params = ['plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym)];
+        $opts   = ['subject' => $sale, 'suffix' => (string) $attempt, 'collapse' => 'listing-' . $sale->id, 'data' => ['listing_id' => $sale->id]];
+        Notifier::users($buyer, 'resale_cancelled_buyer', $params, $opts);
+        Notifier::users($sale->seller, 'resale_cancelled_seller', $params, $opts);
+
+        if ($paid) {
+            Notifier::admins('resale_cancelled', $params + ['sale' => $sale->id, 'step' => (string) $step, 'buyer' => (string) $buyer?->name],
+                ['subject' => $sale, 'suffix' => (string) $attempt, 'data' => ['listing_id' => $sale->id]]);
+        }
     }
 
     public function fees(float $price, ?float $sellerRate = null, ?float $buyerRate = null): array

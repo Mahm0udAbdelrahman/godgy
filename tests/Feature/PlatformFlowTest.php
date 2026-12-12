@@ -445,7 +445,7 @@ class PlatformFlowTest extends TestCase
 
         $wallet->update(['balance' => 50]);
         app(WalletService::class)->alertIfLow($this->owner);
-        $this->assertTrue($this->owner->notifications()->where('data->type', 'low_balance')->exists());
+        $this->assertTrue($this->owner->notifications()->where('data->type', 'balance_low')->exists());
 
         Sanctum::actingAs($this->owner);
         $this->getJson(self::API . '/owner/wallet')->assertJsonPath('data.is_low', true);

@@ -56,20 +56,27 @@ class WalletService
     {
         $amount = round($amount, 2);
 
-        $transaction = DB::transaction(function () use ($owner, $amount, $type, $reference, $description, $allowNegative) {
+        $emptied = false;
+
+        $transaction = DB::transaction(function () use ($owner, $amount, $type, $reference, $description, $allowNegative, &$emptied) {
             $wallet = Wallet::whereKey($this->walletOf($owner)->id)->lockForUpdate()->first();
 
             if (! $allowNegative && (float) $wallet->balance < $amount) {
                 throw BusinessException::insufficientBalance();
             }
 
-            $wallet->balance = round((float) $wallet->balance - $amount, 2);
+            $before          = (float) $wallet->balance;
+            $wallet->balance = round($before - $amount, 2);
             $wallet->save();
+            // the stop rule: new bookings need balance >= their commission, so 0 stops them
+            $emptied = $before > 0 && (float) $wallet->balance <= 0;
 
             return $this->record($wallet, -$amount, $type, $reference, $description);
         });
 
-        $this->alertIfLow($owner);
+        if ($type !== WalletTransactionTypeEnum::ACCOUNT_DELETION) {
+            $emptied ? $this->alertEmpty($owner) : $this->alertIfLow($owner);
+        }
 
         return $transaction;
     }
@@ -117,7 +124,43 @@ class WalletService
         }
 
         $wallet->update(['low_balance_notified_at' => now()]);
-        Notifier::send($owner, 'low_balance', ['balance' => $wallet->balance]);
+
+        $params = [
+            'balance'   => (int) round((float) $wallet->balance),
+            'threshold' => (int) round($threshold),
+            'gym'       => $this->gymLabel($owner),
+        ];
+        $opts = ['subject' => $wallet, 'suffix' => $wallet->low_balance_notified_at->timestamp, 'data' => ['amount' => $params['balance']]];
+        Notifier::wallet($owner, 'balance_low', $params, $opts);
+        Notifier::admins('balance_low', $params, $opts + ['route_params' => []]);
+    }
+
+    /**
+     * The balance just reached zero: trainees can't book the owner's gyms until a top-up.
+     */
+    public function alertEmpty(User $owner): void
+    {
+        $wallet = $this->walletOf($owner)->fresh();
+        $wallet->update(['low_balance_notified_at' => now()]);
+
+        $params = [
+            'balance' => (int) round((float) $wallet->balance),
+            'gym'     => $this->gymLabel($owner),
+            'time'    => \App\Support\GymFacts::now()->format('H:i'),
+        ];
+        $opts = ['subject' => $wallet, 'suffix' => now()->timestamp, 'data' => ['amount' => $params['balance']]];
+        Notifier::wallet($owner, 'balance_empty', $params, $opts);
+        Notifier::admins('balance_empty', $params, $opts + ['route_params' => []]);
+    }
+
+    private function gymLabel(User $owner): array|string
+    {
+        $gyms = $owner->ownedGyms()->get(['id', 'name_ar', 'name_en']);
+
+        return $gyms->isEmpty() ? (string) $owner->name : [
+            'ar' => $gyms->map(fn ($g) => Notifier::name($g)['ar'])->implode('، '),
+            'en' => $gyms->map(fn ($g) => Notifier::name($g)['en'])->implode(', '),
+        ];
     }
 
     private function record(Wallet $wallet, float $amount, WalletTransactionTypeEnum $type, ?Model $reference, ?string $description): WalletTransaction

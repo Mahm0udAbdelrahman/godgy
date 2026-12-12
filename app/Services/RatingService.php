@@ -50,6 +50,20 @@ class RatingService
 
         $this->refreshGymAverage($booking->gym);
 
+        $stars  = (int) $data['stars'];
+        $params = [
+            'stars'   => str_repeat('★', $stars) . str_repeat('☆', 5 - $stars),
+            'trainee' => $trainee->name,
+            'gym'     => Notifier::name($booking->gym),
+            'comment' => trim((string) ($data['comment'] ?? '')) === '' ? '' : ' — "' . trim($data['comment']) . '"',
+            'average' => number_format((float) $booking->gym->fresh()->rating_avg, 1),
+        ];
+        Notifier::gym($booking->gym, 'review_received', $params,
+            ['subject' => $rating, 'prio' => $stars <= 2 ? 'normal' : 'low', 'data' => ['booking_id' => $booking->id]]);
+        if ($stars === 1) {
+            Notifier::admins('review_low', $params, ['subject' => $rating, 'route_params' => [$booking->gym_id], 'data' => ['gym_id' => $booking->gym_id]]);
+        }
+
         return $rating;
     }
 

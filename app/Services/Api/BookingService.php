@@ -178,10 +178,7 @@ class BookingService
         });
 
         if ($created) {
-            Notifier::send($booking->gym->owner, 'new_booking', [
-                'trainee' => $trainee->name,
-                'date'    => $booking->booking_date->toDateString(),
-            ], ['booking_id' => $booking->id, 'for_owner' => true]);
+            $this->notifyCreated($trainee, $booking->load(self::relations()), $negotiatedPrice !== null);
         }
 
         return $booking->load(self::relations());
@@ -204,12 +201,45 @@ class BookingService
             $this->requests->close($booking, GymRequestStatusEnum::REJECTED);
         });
 
-        Notifier::send($booking->gym->owner, 'booking_cancelled', [
+        Notifier::gym($booking->gym, 'booking_cancelled_by_trainee', [
             'trainee' => $trainee->name,
-            'date'    => $booking->booking_date->toDateString(),
-        ], ['booking_id' => $booking->id, 'for_owner' => true]);
+            'service' => self::serviceName($booking),
+            'window'  => Notifier::label('enums.' . $booking->tier?->value),
+            'day'     => Notifier::day($booking->booking_date),
+        ], ['subject' => $booking, 'branch_id' => $booking->branch_id, 'data' => ['booking_id' => $booking->id]]);
 
         return $booking->fresh(self::relations());
+    }
+
+    /**
+     * The gym hears about a new booking; the trainee keeps a receipt in the bell
+     * (a negotiated one says the offer was accepted).
+     */
+    private function notifyCreated(User $trainee, Booking $booking, bool $negotiated): void
+    {
+        $price  = (int) round((float) $booking->price);
+        $params = [
+            'trainee' => $trainee->name,
+            'gym'     => Notifier::name($booking->gym),
+            'service' => self::serviceName($booking),
+            'window'  => Notifier::label('enums.' . $booking->tier?->value),
+            'from'    => substr((string) $booking->window_starts_at, 0, 5),
+            'to'      => substr((string) $booking->window_ends_at, 0, 5),
+            'day'     => Notifier::day($booking->booking_date),
+            'amount'  => $price,
+            'code'    => $booking->code,
+        ];
+        $opts = ['subject' => $booking, 'data' => ['booking_id' => $booking->id, 'amount' => $price]];
+
+        Notifier::gym($booking->gym, $negotiated ? 'booking_new_negotiated' : 'booking_new', $params, $opts + ['branch_id' => $booking->branch_id]);
+        Notifier::users($trainee, $negotiated ? 'negotiation' : 'booking_confirmed', $params, $opts);
+    }
+
+    public static function serviceName(Booking $booking): string
+    {
+        $booking->loadMissing('gymOffer', 'gymService.service');
+
+        return (string) ($booking->gymOffer?->title ?? $booking->gymService?->displayName());
     }
 
     /**

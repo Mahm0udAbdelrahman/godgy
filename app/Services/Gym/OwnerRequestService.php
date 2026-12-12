@@ -135,16 +135,34 @@ class OwnerRequestService
             $this->requests->close($item, GymRequestStatusEnum::REJECTED, $user, $reason);
         });
 
-        if ($item instanceof Booking) {
-            Notifier::send($request->trainee, 'booking_rejected', ['gym' => $request->gym?->translated('name')],
-                ['booking_id' => $item->id, 'deep_link' => '/trainee/bookings']);
+        $this->notifyRejected($request, $item, $reason);
 
-            return __('Booking cancelled — the trainee was told.');
-        }
+        return $item instanceof Booking
+            ? __('Booking cancelled — the trainee was told.')
+            : __('Rejected — the trainee was told.');
+    }
 
-        Notifier::send($request->trainee, 'request_rejected', ['reason' => (string) $reason], ['gym_request_id' => $request->id]);
+    /**
+     * The trainee is told the gym's answer (a resale is told inside SubscriptionSaleService::gymReject).
+     */
+    private function notifyRejected(GymRequest $request, mixed $item, ?string $reason): void
+    {
+        $gym    = $request->gym;
+        $params = ['gym' => Notifier::name($gym), 'reason' => Notifier::reason($reason)];
 
-        return __('Rejected — the trainee was told.');
+        match (true) {
+            $item instanceof Booking => Notifier::users($request->trainee, 'booking_cancelled',
+                $params + ['service' => BookingService::serviceName($item), 'day' => Notifier::day($item->booking_date)],
+                ['subject' => $item, 'data' => ['booking_id' => $item->id]]),
+            $item instanceof GymMembership => Notifier::users($request->trainee, 'membership_declined', $params,
+                ['subject' => $item, 'gym' => $gym]),
+            $item instanceof Subscription => Notifier::users($request->trainee, 'subscription_rejected',
+                $params + ['plan' => Notifier::label('enums.' . $item->type->value)],
+                ['subject' => $item, 'data' => ['subscription_id' => $item->id]]),
+            $item instanceof SubscriptionFreeze => Notifier::users($request->trainee, 'freeze_rejected', $params,
+                ['subject' => $item, 'data' => ['subscription_id' => $item->subscription_id]]),
+            default => null,
+        };
     }
 
     /**
@@ -240,6 +258,13 @@ class OwnerRequestService
                 ->where('status', BookingStatusEnum::BOOKED)->lockForUpdate()->get();
             foreach ($bookings as $booking) {
                 $this->bookings->release($booking);
+                // a neutral "the gym cancelled your booking" — never "you were blocked"
+                Notifier::users($trainee, 'booking_cancelled', [
+                    'gym'     => Notifier::name($gym),
+                    'service' => BookingService::serviceName($booking),
+                    'day'     => Notifier::day($booking->booking_date),
+                    'reason'  => Notifier::reason(null),
+                ], ['subject' => $booking, 'data' => ['booking_id' => $booking->id]]);
             }
 
             GymMembership::where('gym_id', $gym->id)->where('trainee_id', $trainee->id)->where('status', GymMembership::PENDING)
@@ -383,7 +408,8 @@ class OwnerRequestService
             $this->requests->close($membership, GymRequestStatusEnum::CONFIRMED, $user);
         });
 
-        Notifier::send($membership->trainee, 'membership_accepted', ['gym' => $membership->gym?->translated('name')], ['gym_id' => $membership->gym_id]);
+        Notifier::users($membership->trainee, 'membership_accepted', ['gym' => Notifier::name($membership->gym)],
+            ['subject' => $membership, 'gym' => $membership->gym]);
 
         return __(':name is now a member ✓', ['name' => $membership->trainee?->name]);
     }
@@ -405,7 +431,12 @@ class OwnerRequestService
             $this->payments->activateSubscription($renewal);
             $this->requests->close($renewal, GymRequestStatusEnum::CONFIRMED, $user);
 
-            Notifier::send($renewal->trainee, 'subscription_confirmed', [], ['subscription_id' => $renewal->id]);
+            Notifier::users($renewal->trainee, 'plan_activated', [
+                'plan'  => Notifier::label('enums.' . $renewal->type->value),
+                'gym'   => Notifier::name($renewal->gym),
+                'from'  => Notifier::day($renewal->starts_at),
+                'until' => Notifier::date($renewal->ends_at),
+            ], ['subject' => $renewal, 'data' => ['subscription_id' => $renewal->id]]);
 
             return __('Confirmed — EGP :amount commission taken from your package.', ['amount' => $amount]);
         });

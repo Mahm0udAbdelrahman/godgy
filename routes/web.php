@@ -62,10 +62,15 @@ Route::group(
             Route::put('/profile', [UserController::class, 'updateProfile'])->name('updateProfile');
 
             // notifications
+            // admin work queue (docs/NOTIFICATIONS_SYSTEM.md §9)
             Route::get('/notifications', [NotificationController::class, 'getNotifications'])->name('notifications');
-            Route::delete('/notifications/{id}', [NotificationController::class, 'destroy']);
+            Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unreadCount');
             Route::get('/notifications/read-all', [NotificationController::class, 'ReadAll'])->name('notifications.markAllRead');
+            Route::post('/notifications/read-all', [NotificationController::class, 'ReadAll']);
             Route::post('/notifications/read', [NotificationController::class, 'markAsRead'])->name('notifications.markAsRead');
+            Route::get('/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open')->whereNumber('notification');
+            Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read')->whereNumber('notification');
+            Route::post('/notifications/{notification}/handle', [NotificationController::class, 'handle'])->name('notifications.handle')->whereNumber('notification');
 
             // send_notifications
             Route::get('send_notifications', [SendNotificationController::class, 'index'])->name('send_notifications.index');
@@ -139,6 +144,6 @@ Route::group(
     });
 Route::get('/notifications/count', function () {
     return response()->json([
-        'unread_count' => auth()->user()->unreadNotifications()->count(),
+        'unread_count' => \App\Http\Controllers\Dashboard\NotificationController::unreadFor(auth()->user()),
     ]);
-})->middleware('auth')->name('notifications.count');
+})->middleware(['auth', 'is_role'])->name('notifications.count');

@@ -42,6 +42,7 @@ Route::prefix('v1')->group(function () {
         Route::delete('/me', [V1\MeController::class, 'destroy']);
         Route::get('/me/deletion-preview', [V1\MeController::class, 'deletionPreview']);  // extra
         Route::post('/me/device-token', [V1\MeController::class, 'deviceToken']);
+        Route::delete('/me/device-token', [V1\MeController::class, 'forgetDeviceToken']);   // sign-out, before /auth/logout
 
         // §4.4 Notifications
         Route::get('/notifications', [V1\NotificationController::class, 'index']);

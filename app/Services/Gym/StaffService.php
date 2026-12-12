@@ -10,6 +10,7 @@ use App\Models\Gym;
 use App\Models\GymStaff;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Notifier;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,6 +59,7 @@ class StaffService
         $old = $staff->permissions;
         $staff->update(['permissions' => StaffPermissionEnum::filter($permissions)]);
         AuditLogger::log('gym_staff_permissions_updated', $staff, ['permissions' => $old], ['permissions' => $staff->permissions]);
+        self::notifyPermissions($staff->gym, collect([$staff->user]));
 
         return $staff->load(['user', 'branch', 'gym']);
     }
@@ -74,20 +76,37 @@ class StaffService
             $gym->staff()->where('role', $role)->update(['permissions' => json_encode($permissions)]);
         });
         AuditLogger::log('gym_role_permissions_updated', $gym, [], [$role->value => $permissions]);
+        self::notifyPermissions($gym, $gym->staff()->where('role', $role)->where('is_active', true)->with('user')->get()->pluck('user'));
 
         return ['role' => $role->value, 'permissions' => $permissions];
     }
 
     public function delete(GymStaff $staff): void
     {
+        // sent now: the member's sessions and phones are dropped below
+        Notifier::users($staff->user, 'staff_removed', ['gym' => Notifier::name($staff->gym)],
+            ['subject' => $staff, 'gym' => $staff->gym, 'sync' => true]);
+
         DB::transaction(function () use ($staff) {
             AuditLogger::log('gym_staff_deleted', $staff);
             $user = $staff->user;
             $staff->delete();
             $user->tokens()->delete();
+            $user->deviceTokens()->delete();
             $user->update(['email' => $user->email ? "deleted_{$user->id}_" . $user->email : null, 'phone' => null, 'is_active' => false]);
             $user->delete();
         });
+    }
+
+    /**
+     * The members' app refetches /me on the silent `session_refresh` flag.
+     */
+    private static function notifyPermissions(Gym $gym, $users): void
+    {
+        Notifier::users($users, 'staff_permissions_changed', [
+            'owner' => (string) $gym->owner?->name,
+            'gym'   => Notifier::name($gym),
+        ], ['gym' => $gym, 'suffix' => (string) now()->timestamp, 'data' => ['session_refresh' => 1]]);
     }
 
     /**

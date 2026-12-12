@@ -30,7 +30,7 @@ class DashboardPagesTest extends TestCase
             '/admin/home', '/admin/gym-requests', "/admin/gym-requests/{$gymId}", '/admin/topups', '/admin/topup-packages',
             '/admin/services', '/admin/settings', '/admin/locations', '/admin/finance/wallets', "/admin/finance/wallets/{$walletId}",
             '/admin/finance/revenue', '/admin/tickets', '/admin/marketing-ads', '/admin/audit-logs', '/admin/send_notifications',
-            '/admin/send_notifications/create', '/admin/users', '/admin/trainees', '/admin/gyms', '/admin/roles',
+            '/admin/send_notifications/create', '/admin/notifications', '/admin/users', '/admin/trainees', '/admin/gyms', '/admin/roles',
             '/admin/settings/commissions', '/admin/switches', '/admin/bookings', "/admin/gym-requests?status=approved&gym={$gymId}",
             '/admin/topups?status=approved', '/admin/tickets?status=closed', '/admin/gym-requests?search=a', '/admin/profile',
         ];

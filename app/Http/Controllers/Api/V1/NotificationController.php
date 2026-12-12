@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 
 /**
  * Contract §4.4. The wire id is the notification's integer `number`.
+ * Gym-side accounts may pass ?gym_id= to see that gym's notifications plus the account-wide ones.
  */
 class NotificationController extends Controller
 {
@@ -17,9 +18,10 @@ class NotificationController extends Controller
 
     public function index(Request $request)
     {
-        $notifications = $request->user()->notifications()
+        $notifications = $this->scoped($request)
             ->when($request->boolean('unread'), fn ($q) => $q->whereNull('read_at'))
             ->latest()
+            ->orderByDesc('number')
             ->paginate($this->perPage());
 
         return $this->paginated($notifications, NotificationResource::class);
@@ -27,7 +29,7 @@ class NotificationController extends Controller
 
     public function unreadCount(Request $request)
     {
-        return $this->data(['unread_count' => $request->user()->unreadNotifications()->count()]);
+        return $this->data(['unread_count' => $this->scoped($request)->whereNull('read_at')->count()]);
     }
 
     public function read(Request $request, int $id)
@@ -42,8 +44,16 @@ class NotificationController extends Controller
 
     public function readAll(Request $request)
     {
-        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+        $this->scoped($request)->whereNull('read_at')->update(['read_at' => now()]);
 
         return $this->message(__('All notifications marked as read.'));
+    }
+
+    private function scoped(Request $request)
+    {
+        $gymId = $request->integer('gym_id');
+
+        return $request->user()->notifications()
+            ->when($gymId > 0, fn ($q) => $q->where(fn ($g) => $g->where('gym_id', $gymId)->orWhereNull('gym_id')));
     }
 }

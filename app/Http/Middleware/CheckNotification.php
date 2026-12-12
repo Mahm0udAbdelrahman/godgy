@@ -21,11 +21,8 @@ class CheckNotification
             $user = $request->user();
             if($user)
             {
-              $notification =  $user->unreadNotifications()->find($notification_id);
-              if($notification)
-              {
-                $notification->markAsRead();
-              }
+              // a link from the admin queue: the item is now read for this admin
+              \App\Models\AdminNotification::find((int) $notification_id)?->markReadBy($user);
 
             }
         }

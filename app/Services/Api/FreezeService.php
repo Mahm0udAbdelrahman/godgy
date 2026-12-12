@@ -97,13 +97,17 @@ class FreezeService
                 'status'    => FreezeStatusEnum::PENDING_PAYMENT,
             ]);
 
-            $this->requests->open(GymRequestTypeEnum::FREEZE, $subscription->gym, $trainee, $freeze, (float) $freeze->fee,
+            $request = $this->requests->open(GymRequestTypeEnum::FREEZE, $subscription->gym, $trainee, $freeze, (float) $freeze->fee,
                 __(':days-day freeze · :plan', ['days' => $days, 'plan' => $subscription->type->label()]));
 
-            Notifier::send($subscription->gym->owner, 'freeze_requested', [
+            Notifier::gym($subscription->gym, 'freeze_requested', [
                 'trainee' => $trainee->name,
+                'plan'    => Notifier::label('enums.' . $subscription->type->value),
                 'days'    => $days,
-            ], ['subscription_freeze_id' => $freeze->id, 'for_owner' => true]);
+                'from'    => Notifier::date($freeze->starts_at),
+                'fee'     => (int) round((float) $freeze->fee),
+            ], ['subject' => $freeze, 'id' => $request->id, 'collapse' => 'subscription-' . $subscription->id,
+                'data' => ['request_id' => $request->id, 'subscription_id' => $subscription->id, 'amount' => (int) round((float) $freeze->fee)]]);
 
             return $freeze;
         });
@@ -134,7 +138,16 @@ class FreezeService
 
             $this->requests->close($freeze, GymRequestStatusEnum::CONFIRMED, $by);
 
-            Notifier::send($subscription->trainee, 'freeze_confirmed', ['days' => $freeze->days], ['subscription_id' => $subscription->id]);
+            $fee  = (int) round((float) $freeze->fee);
+            $opts = ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id, 'data' => ['subscription_id' => $subscription->id]];
+            Notifier::users($subscription->trainee, 'freeze_confirmed', [
+                'gym'   => Notifier::name($subscription->gym),
+                'days'  => $freeze->days,
+                'from'  => Notifier::date($freeze->starts_at),
+                'until' => Notifier::date($subscription->ends_at),
+            ], $opts);
+            Notifier::gym($subscription->gym, 'freeze_fee_recorded', ['fee' => $fee, 'share' => $share],
+                ['subject' => $freeze, 'data' => ['amount' => $share]]);
 
             return ['fee' => (int) round((float) $freeze->fee), 'admin_share' => $share];
         });
@@ -159,8 +172,8 @@ class FreezeService
     {
         $this->subscriptions->assertOwner($trainee, $subscription);
 
-        return DB::transaction(function () use ($subscription) {
-            $subscription = Subscription::whereKey($subscription->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($trainee, $subscription) {
+            $subscription = Subscription::with('gym')->whereKey($subscription->id)->lockForUpdate()->first();
             $freeze = $subscription->freezes()->whereIn('status', [FreezeStatusEnum::PENDING_PAYMENT, FreezeStatusEnum::ACTIVE])
                 ->where('ends_at', '>', now())->latest('id')->lockForUpdate()->first();
 
@@ -173,6 +186,9 @@ class FreezeService
                 $freeze->update(['status' => FreezeStatusEnum::CANCELLED]);
                 GymRequest::where('requestable_type', $freeze->getMorphClass())->where('requestable_id', $freeze->id)->pending()->delete();
 
+                Notifier::gym($subscription->gym, 'freeze_withdrawn', ['trainee' => $trainee->name],
+                    ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id]);
+
                 return __('Freeze request withdrawn.');
             }
 
@@ -183,6 +199,8 @@ class FreezeService
 
             $freeze->update(['status' => FreezeStatusEnum::ENDED_EARLY, 'ended_early_at' => now(), 'ends_at' => now()]);
             $subscription->update(['ends_at' => $subscription->ends_at->copy()->subDays($unusedDays)]);
+
+            Notifier::gym($subscription->gym, 'freeze_ended_early', ['trainee' => $trainee->name], ['subject' => $freeze]);
 
             return __('Unfrozen — your plan is running again.');
         });

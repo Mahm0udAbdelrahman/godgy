@@ -58,10 +58,16 @@ class TopupService
             'status'             => TopupStatusEnum::PENDING,
         ]);
 
-        Notifier::send(User::whereNull('type')->whereHas('roles')->get(), 'topup_pending_review', [
-            'owner'  => $owner->name,
-            'amount' => $package->price,
-        ], ['topup_request_id' => $topup->id]);
+        $gym = $owner->ownedGyms()->first();
+        Notifier::admins('topup_requested', [
+            'gym'       => $gym ? Notifier::name($gym) : $owner->name,
+            'owner'     => $owner->name,
+            'package'   => Notifier::name($package),
+            'amount'    => (int) round((float) $package->price),
+            'credit'    => (int) round((float) $package->credit),
+            'method'    => Notifier::label('enums.' . $topup->method?->value),
+            'reference' => (string) ($topup->transfer_reference ?: '—'),
+        ], ['subject' => $topup, 'route_params' => [], 'data' => ['top_up_id' => $topup->id, 'amount' => (int) round((float) $package->price)]]);
 
         return $topup;
     }
@@ -79,7 +85,11 @@ class TopupService
         });
 
         $topup->refresh();
-        Notifier::send($topup->user, 'topup_approved', ['credit' => $topup->credit], ['topup_request_id' => $topup->id]);
+        Notifier::wallet($topup->user, 'topup_approved', [
+            'credit'  => (int) round((float) $topup->credit),
+            'balance' => (int) round((float) $this->wallet->walletOf($topup->user)->balance),
+        ], ['subject' => $topup, 'data' => ['top_up_id' => $topup->id, 'amount' => (int) round((float) $topup->credit)]]);
+        Notifier::handled('topup_requested', $topup, $admin);
 
         return $topup;
     }
@@ -96,7 +106,11 @@ class TopupService
         ]);
 
         AuditLogger::log('topup_rejected', $topup, [], ['note' => $note]);
-        Notifier::send($topup->user, 'topup_rejected', ['note' => (string) $note], ['topup_request_id' => $topup->id]);
+        Notifier::wallet($topup->user, 'topup_rejected', [
+            'reference' => (string) ($topup->transfer_reference ?: '—'),
+            'reason'    => Notifier::reason($note),
+        ], ['subject' => $topup, 'data' => ['top_up_id' => $topup->id]]);
+        Notifier::handled('topup_requested', $topup, $admin);
 
         return $topup;
     }

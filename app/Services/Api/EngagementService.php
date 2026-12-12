@@ -37,9 +37,19 @@ class EngagementService
 
     public function report(User $user, Model $item, ?string $reason): void
     {
-        Report::firstOrCreate(
+        $report = Report::firstOrCreate(
             ['user_id' => $user->id, 'reportable_type' => $item->getMorphClass(), 'reportable_id' => $item->getKey()],
             ['reason' => $reason ?: 'other']
         );
+
+        if ($item instanceof \App\Models\MarketingAd && $report->wasRecentlyCreated) {
+            $count = Report::where('reportable_type', $item->getMorphClass())->where('reportable_id', $item->getKey())->count();
+            // one open queue item per ad, refreshed with the count; 3+ reports raise it
+            \App\Services\Notifier::admins('ad_reported', [
+                'title'  => $item->title,
+                'reason' => (string) $report->reason,
+                'count'  => $count,
+            ], ['subject' => $item, 'refresh' => true, 'prio' => $count >= 3 ? 'high' : 'normal', 'route_params' => [], 'data' => ['ad_id' => $item->id]]);
+        }
     }
 }

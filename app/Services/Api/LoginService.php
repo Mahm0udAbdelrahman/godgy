@@ -50,8 +50,17 @@ class LoginService
         if ($user->isGymOwner()) {
             $this->wallet->walletOf($user);
         }
+        self::welcome($user);
 
         return [$user, $this->issueToken($user)];
+    }
+
+    /**
+     * First sign-in of a new account: how GODGY works, in the bell.
+     */
+    public static function welcome(User $user): void
+    {
+        \App\Services\Notifier::users($user, $user->isTrainee() ? 'welcome' : 'welcome_owner', [], ['subject' => $user]);
     }
 
     public function login(string $email, string $password): array
@@ -118,6 +127,7 @@ class LoginService
                     if ($user->isGymOwner()) {
                         $this->wallet->walletOf($user);
                     }
+                    self::welcome($user);
 
                     return $user;
                 });
