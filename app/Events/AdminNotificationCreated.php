@@ -31,6 +31,6 @@ class AdminNotificationCreated implements ShouldBroadcast
 
     public function broadcastWith(): array
     {
-        return $this->notification->toResource();
+        return $this->notification->toDashboardArray();
     }
 }

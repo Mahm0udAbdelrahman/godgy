@@ -30,7 +30,7 @@ class NotificationController extends Controller
 
         if ($request->expectsJson()) {
             return response()->json([
-                'data' => $notifications->getCollection()->map(fn (AdminNotification $n) => $n->toResource($admin))->values(),
+                'data' => $notifications->getCollection()->map(fn (AdminNotification $n) => $n->toDashboardArray($admin))->values(),
                 'meta' => [
                     'current_page' => $notifications->currentPage(),
                     'last_page'    => $notifications->lastPage(),

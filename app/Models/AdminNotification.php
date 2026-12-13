@@ -83,7 +83,7 @@ class AdminNotification extends Model
     /**
      * Resource sent to the dashboard (list, broadcast).
      */
-    public function toResource(?User $admin = null): array
+    public function toDashboardArray(?User $admin = null): array
     {
         return [
             'id'         => $this->id,
