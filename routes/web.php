@@ -132,6 +132,8 @@ Route::group(
             Route::get('marketing-ads', [MarketingAdController::class, 'index'])->name('marketing_ads.index');
             Route::post('marketing-ads/{marketingAd}/publish', [MarketingAdController::class, 'publish'])->name('marketing_ads.publish');
             Route::post('marketing-ads/{marketingAd}/reject', [MarketingAdController::class, 'reject'])->name('marketing_ads.reject');
+            Route::post('offers/{gymOffer}/publish', [MarketingAdController::class, 'publishOffer'])->name('offers.publish');
+            Route::post('offers/{gymOffer}/reject', [MarketingAdController::class, 'rejectOffer'])->name('offers.reject');
             Route::post('reports/{report}/close', [MarketingAdController::class, 'closeReport'])->name('reports.close')->middleware('permission:marketing_ads-update');
 
             // audit log

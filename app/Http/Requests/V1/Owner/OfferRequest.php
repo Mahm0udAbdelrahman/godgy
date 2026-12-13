@@ -2,13 +2,19 @@
 
 namespace App\Http\Requests\V1\Owner;
 
+use App\Models\GymOffer;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
  * POST /owner/gyms/{gym}/offers (contract §8.9, since 2026-12-05): 1–4 services, an offer price
  * for each, one offer per service. Errors use the contract's keys: service_ids, offer_price,
  * duration_days, reach.
+ *
+ * Payment (2026-12-13): payment_method `package` (default, from the package balance) or a manual
+ * transfer — `vodafone_cash`, `insta_pay` (`instapay` accepted), `manual_transfer` — with
+ * transfer_reference and / or a receipt image; transfer-paid offers wait for the admin.
  */
 class OfferRequest extends FormRequest
 {
@@ -24,6 +30,33 @@ class OfferRequest extends FormRequest
             'items'         => ['present'],
             'reach'         => ['required', 'in:area,governorate'],
             'duration_days' => ['required', 'integer', 'in:1,2,3'],
+            'payment_method'     => ['sometimes', 'nullable', Rule::in(['package', ...GymOffer::TRANSFER_METHODS])],
+            'transfer_reference' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'receipt'            => ['sometimes', 'nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->input('payment_method') === 'instapay') {
+            $this->merge(['payment_method' => 'insta_pay']);
+        }
+    }
+
+    public function isTransfer(): bool
+    {
+        return in_array($this->input('payment_method'), GymOffer::TRANSFER_METHODS, true);
+    }
+
+    /**
+     * @return array{payment_method: ?string, transfer_reference: ?string, receipt: mixed}
+     */
+    public function payment(): array
+    {
+        return [
+            'payment_method'     => $this->input('payment_method'),
+            'transfer_reference' => $this->input('transfer_reference'),
+            'receipt'            => $this->file('receipt'),
         ];
     }
 
@@ -33,6 +66,8 @@ class OfferRequest extends FormRequest
             'items.present'   => __('Pick at least one service.'),
             'duration_days.*' => __('Pick 1, 2 or 3 days.'),
             'reach.*'         => __('Pick who sees the offer.'),
+            'payment_method.*' => __('Pick how you pay.'),
+            'receipt.*'       => __('The receipt must be an image.'),
         ];
     }
 
@@ -66,6 +101,10 @@ class OfferRequest extends FormRequest
 
             if (count($ids) > self::MAX_SERVICES || count(array_unique($ids)) !== count($ids)) {
                 $v->errors()->add('service_ids', __('Up to 4 different services.'));
+            }
+
+            if ($this->isTransfer() && trim((string) $this->input('transfer_reference')) === '' && ! $this->hasFile('receipt')) {
+                $v->errors()->add('transfer_reference', __('Add the transfer reference or attach the receipt.'));
             }
         }];
     }

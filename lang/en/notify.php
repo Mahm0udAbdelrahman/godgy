@@ -83,6 +83,8 @@ return [
     // 9. Offers and ads
     'offer'                        => ['title' => "Today's offer at :gym", 'body' => ':service EGP :price instead of :regular:more — today only.'],
     'offer_expired'                => ['title' => 'Your offer ended', 'body' => "Today's offers ended — :bookings bookings came from them."],
+    'offer_live'                   => ['title' => 'Your offers are live', 'body' => 'We confirmed your transfer — :count offers are live until :until.'],
+    'offer_rejected'               => ['title' => 'Your offers were rejected', 'body' => ':count offers were not published.:reason'],
     'ad_live'                      => ['title' => 'Your ad is live', 'body' => '":title" is live for :days days, until :until.'],
     'ad_rejected'                  => ['title' => 'Your ad was rejected', 'body' => '":title" was not published.:reason'],
     'ad_rejected_refunded'         => ['title' => 'Your ad was rejected', 'body' => '":title" was not published.:reason EGP :fee returned to your package.'],
@@ -110,6 +112,7 @@ return [
         'resale_cancelled'      => ['title' => 'Sale cancelled after payment', 'body' => 'Sale #:sale of :plan at :gym was cancelled at step :step — check :buyer was refunded.'],
         'ad_submitted'          => ['title' => 'Ad to review', 'body' => '":title" by :author — :days days, EGP :fee.'],
         'ad_submitted_transfer' => ['title' => 'Ad to review', 'body' => '":title" by :author — :days days, EGP :fee (manual transfer ref :reference — verify).'],
+        'offer_submitted_transfer' => ['title' => 'Offers to review', 'body' => ':gym — :count offers, :days days, EGP :fee by :method (ref :reference — verify).'],
         'ad_reported'           => ['title' => 'Ad reported', 'body' => '":title" reported: ":reason". :count reports so far.'],
         'review_low'            => ['title' => 'Low rating', 'body' => ':gym got 1★:comment — average :average.'],
         'account_deleted'       => ['title' => 'Owner deleted their account', 'body' => ':owner (:gym) — balance EGP :balance, :plans active plans, :bookings bookings. Needs handling.'],
@@ -120,6 +123,6 @@ return [
         'gym_submitted' => 'Gym review', 'gym_resubmitted' => 'Gym re-submitted', 'gym_closed' => 'Gym closed',
         'topup_requested' => 'Top-ups', 'balance_low' => 'Low balance', 'balance_empty' => 'Balance empty',
         'cash_disputed' => 'Disputes', 'resale_cancelled' => 'Cancelled sales', 'ad_submitted' => 'Ads to review',
-        'ad_reported' => 'Reported ads', 'review_low' => 'Low ratings', 'account_deleted' => 'Deleted accounts',
+        'offer_submitted' => 'Offers to review', 'ad_reported' => 'Reported ads', 'review_low' => 'Low ratings', 'account_deleted' => 'Deleted accounts',
     ],
 ];

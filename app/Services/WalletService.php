@@ -26,6 +26,24 @@ class WalletService
         return Wallet::firstOrCreate(['user_id' => $owner->id], ['balance' => 0]);
     }
 
+    /**
+     * New gym owner: the welcome credit from admin settings (`owner_signup_credit`), once per owner.
+     */
+    public function grantSignupCredit(User $owner): void
+    {
+        $wallet = $this->walletOf($owner);
+        $amount = (float) $this->settings->get('owner_signup_credit');
+        if ($amount <= 0) {
+            return;
+        }
+
+        if ($wallet->transactions()->where('type', WalletTransactionTypeEnum::SIGNUP_CREDIT->value)->exists()) {
+            return;
+        }
+
+        $this->credit($owner, $amount, WalletTransactionTypeEnum::SIGNUP_CREDIT, null, 'Welcome credit');
+    }
+
     public function hasEnough(User $owner, float $amount): bool
     {
         return (float) $this->walletOf($owner)->balance >= round($amount, 2);

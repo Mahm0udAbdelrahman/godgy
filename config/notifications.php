@@ -123,6 +123,8 @@ return [
         // ── 9. Offers and ads ────────────────────────────────────────────────────
         'offer'                        => ['to' => 'trainee', 'prio' => 'low', 'link' => '/gym/{gymId}'],
         'offer_expired'                => ['to' => 'gym', 'prio' => 'low', 'push' => false, 'perm' => 'switches_ads', 'link' => '/owner/offer'],
+        'offer_live'                   => ['to' => 'gym', 'prio' => 'normal', 'perm' => 'switches_ads', 'link' => '/owner/offer'],
+        'offer_rejected'               => ['to' => 'gym', 'prio' => 'high', 'perm' => 'switches_ads', 'link' => '/owner/offer'],
         'ad_live'                      => ['to' => 'user', 'prio' => 'normal', 'link' => '/owner/marketing'],
         'ad_rejected'                  => ['to' => 'user', 'prio' => 'high', 'link' => '/owner/marketing'],
         'ad_rejected_refunded'         => ['type' => 'ad_rejected', 'to' => 'user', 'prio' => 'high', 'link' => '/owner/marketing'],
@@ -151,6 +153,7 @@ return [
         'admin.resale_cancelled'       => ['type' => 'resale_cancelled', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => null],
         'admin.ad_submitted'           => ['type' => 'ad_submitted', 'to' => 'admin', 'prio' => 'normal', 'sla' => 24, 'route' => 'Admin.marketing_ads.index'],
         'admin.ad_submitted_transfer'  => ['type' => 'ad_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 4, 'route' => 'Admin.marketing_ads.index'],
+        'admin.offer_submitted_transfer' => ['type' => 'offer_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 4, 'route' => 'Admin.marketing_ads.index'],
         'admin.ad_reported'            => ['type' => 'ad_reported', 'to' => 'admin', 'prio' => 'normal', 'sla' => 48, 'route' => 'Admin.marketing_ads.index'],
         'admin.review_low'             => ['type' => 'review_low', 'to' => 'admin', 'prio' => 'low', 'sla' => null, 'route' => 'Admin.gym_requests.show'],
         'admin.account_deleted'        => ['type' => 'account_deleted', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => 'Admin.finance.wallets'],

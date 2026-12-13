@@ -4,6 +4,7 @@ namespace App\Services\Gym;
 
 use App\Enums\BookingStatusEnum;
 use App\Enums\NegotiationStatusEnum;
+use App\Enums\PlatformTransactionTypeEnum;
 use App\Enums\ServiceKindEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Exceptions\BusinessException;
@@ -14,14 +15,19 @@ use App\Models\GymBlock;
 use App\Models\GymOffer;
 use App\Models\GymService;
 use App\Models\NegotiationOffer;
+use App\Models\PlatformTransaction;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\Notifier;
 use App\Services\SettingService;
 use App\Services\WalletService;
 use App\Support\ApiFormat as F;
 use App\Support\GymFacts;
+use App\Traits\HasImage;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -29,6 +35,8 @@ use Illuminate\Validation\ValidationException;
  */
 class CatalogService
 {
+    use HasImage;
+
     public function __construct(private SettingService $settings, private WalletService $wallet) {}
 
     public function saveService(Gym $gym, array $data, ?GymService $gymService = null): GymService
@@ -160,13 +168,18 @@ class CatalogService
     /**
      * Today's offers (contract §8.9): one offer per item (1–4 services of the gym), each priced at
      * or below the service's regular price. The fee — offer_day_rates[days], else the flat
-     * publishing fee — is debited once from the owner's package in the same transaction
-     * (402 when the balance can't cover it); every created offer carries it in publishing_fee.
+     * publishing fee — is paid once for all of them; every created offer carries it in publishing_fee.
+     *
+     * - `package` (default): debited from the owner's package in the same transaction (402 when the
+     *   balance can't cover it); the offers go live at once.
+     * - `vodafone_cash` / `insta_pay` / `manual_transfer`: nothing is debited; the offers wait as
+     *   `pending` (one `batch`) until the admin checks the transfer and publishes or rejects them.
      *
      * @param array<int, array{service_id: int, offer_price: int}> $items
+     * @param array{payment_method?: ?string, transfer_reference?: ?string, receipt?: mixed} $payment
      * @return \Illuminate\Support\Collection<int, GymOffer>
      */
-    public function createOffers(Gym $gym, array $items, string $reach, int $days)
+    public function createOffers(Gym $gym, array $items, string $reach, int $days, array $payment = [])
     {
         $services = $gym->services()->whereIn('id', array_column($items, 'service_id'))
             ->with(['service', 'priceTiers'])->get()->keyBy('id');
@@ -185,45 +198,172 @@ class CatalogService
             }
         }
 
-        $fee = $this->settings->offerFee($days);
-        if (! $this->wallet->hasEnough($gym->owner, $fee)) {
+        $fee    = $this->settings->offerFee($days);
+        $method = match (true) {
+            $fee <= 0 => 'free',
+            in_array($payment['payment_method'] ?? null, GymOffer::TRANSFER_METHODS, true) => $payment['payment_method'],
+            default   => 'package',
+        };
+        $transfer = in_array($method, GymOffer::TRANSFER_METHODS, true);
+
+        if ($method === 'package' && ! $this->wallet->hasEnough($gym->owner, $fee)) {
             throw BusinessException::insufficientBalance(__("Your package balance can't cover the EGP :fee publishing fee. Top up first.", ['fee' => $fee]));
         }
 
+        $receipt = ($transfer && ($payment['receipt'] ?? null) instanceof UploadedFile) ? $this->saveImage($payment['receipt'], 'receipts') : null;
+        $batch   = (string) Str::uuid();
+
         // the wallet row lock in debit() refuses a balance that dropped meanwhile
-        $offers = DB::transaction(function () use ($gym, $items, $services, $reach, $days, $fee) {
+        $offers = DB::transaction(function () use ($gym, $items, $services, $reach, $days, $fee, $method, $transfer, $payment, $receipt, $batch) {
             $until  = GymFacts::now()->startOfDay()->addDays($days)->subMinute()->utc();
-            $offers = collect($items)->map(function ($item) use ($gym, $services, $reach, $days, $fee, $until) {
+            $offers = collect($items)->map(function ($item) use ($gym, $services, $reach, $days, $fee, $until, $method, $transfer, $payment, $receipt, $batch) {
                 $service = $services->get($item['service_id']);
                 $offer   = $gym->offers()->create([
-                    'title'            => $service->displayName(),
-                    'price'            => $item['offer_price'],
-                    'reach'            => $reach,
-                    'starts_on'        => GymFacts::today(),
-                    'ends_on'          => $until->copy()->setTimezone(GymFacts::tz())->toDateString(),
-                    'valid_until'      => $until,
-                    'booking_method'   => 'app_today',
-                    'duration_days'    => $days,
-                    'max_attendance'   => null,
-                    'show_negotiation' => false,
-                    'publishing_fee'   => $fee,
-                    'is_active'        => true,
+                    'title'              => $service->displayName(),
+                    'price'              => $item['offer_price'],
+                    'reach'              => $reach,
+                    'starts_on'          => GymFacts::today(),
+                    'ends_on'            => $until->copy()->setTimezone(GymFacts::tz())->toDateString(),
+                    'valid_until'        => $until,
+                    'booking_method'     => 'app_today',
+                    'duration_days'      => $days,
+                    'max_attendance'     => null,
+                    'show_negotiation'   => false,
+                    'publishing_fee'     => $fee,
+                    'is_active'          => ! $transfer,
+                    'status'             => $transfer ? GymOffer::PENDING : GymOffer::PUBLISHED,
+                    'payment_method'     => $method,
+                    'transfer_reference' => $transfer ? (trim((string) ($payment['transfer_reference'] ?? '')) ?: null) : null,
+                    'receipt'            => $receipt,
+                    'batch'              => $batch,
                 ]);
                 $offer->services()->sync([$service->id]);
 
                 return $offer;
             });
 
-            if ($fee > 0) {
+            if ($method === 'package') {
                 $this->wallet->deductCommission($gym, $fee, $offers->first(), __('Offer publishing fee'), WalletTransactionTypeEnum::OFFER_FEE);
             }
 
             return $offers->each->load('services.priceTiers', 'services.service', 'gym.region');
         });
 
+        if ($transfer) {
+            $first = $offers->first();
+            Notifier::admins('offer_submitted_transfer', [
+                'gym'       => Notifier::name($gym),
+                'count'     => $offers->count(),
+                'days'      => $days,
+                'fee'       => (int) round((float) $fee),
+                'method'    => ['ar' => __('enums.' . $method, [], 'ar'), 'en' => __('enums.' . $method, [], 'en')],
+                'reference' => (string) ($first->transfer_reference ?: '—'),
+            ], ['subject' => $first, 'route_params' => [], 'data' => ['gym_id' => $gym->id, 'offer_id' => $first->id, 'amount' => (int) round((float) $fee)]]);
+
+            return $offers;
+        }
+
         $this->notifyOffers($gym, $offers, $services);
 
         return $offers;
+    }
+
+    /**
+     * Admin confirms the transfer of a pending offer batch: the offers go live from now for their
+     * duration_days, the fee is recorded as platform revenue, and the owner + trainees are told.
+     *
+     * @return \Illuminate\Support\Collection<int, GymOffer>
+     */
+    public function publishOffers(GymOffer $offer)
+    {
+        $offers = $this->pendingBatch($offer);
+
+        DB::transaction(function () use ($offers) {
+            $first = $offers->first();
+            $until = GymFacts::now()->startOfDay()->addDays((int) ($first->duration_days ?: 1))->subMinute()->utc();
+
+            foreach ($offers as $o) {
+                $o->update([
+                    'status'      => GymOffer::PUBLISHED,
+                    'is_active'   => true,
+                    'starts_on'   => GymFacts::today(),
+                    'ends_on'     => $until->copy()->setTimezone(GymFacts::tz())->toDateString(),
+                    'valid_until' => $until,
+                    'reviewed_at' => now(),
+                ]);
+            }
+
+            if ((float) $first->publishing_fee > 0) {
+                PlatformTransaction::create([
+                    'type'           => PlatformTransactionTypeEnum::OFFER_FEE,
+                    'amount'         => round((float) $first->publishing_fee, 2),
+                    'user_id'        => $first->gym->owner_id,
+                    'gym_id'         => $first->gym_id,
+                    'reference_type' => $first->getMorphClass(),
+                    'reference_id'   => $first->id,
+                    'description'    => 'Offer publishing fee (manual transfer)',
+                ]);
+            }
+
+            AuditLogger::log('offers_published', $first, [], ['batch' => $first->batch, 'offers' => $offers->pluck('id')->all()]);
+        });
+
+        $offers->each->refresh();
+        $first = $offers->first();
+        Notifier::gym($first->gym, 'offer_live', [
+            'count' => $offers->count(),
+            'until' => Notifier::date($first->valid_until),
+        ], ['subject' => $first, 'data' => ['gym_id' => $first->gym_id]]);
+        Notifier::handled('offer_submitted', $first);
+
+        $services = $first->gym->services()->with(['service', 'priceTiers'])
+            ->whereIn('id', $offers->flatMap(fn ($o) => $o->services->pluck('id')))->get()->keyBy('id');
+        $this->notifyOffers($first->gym, $offers->each->load('services'), $services);
+
+        return $offers;
+    }
+
+    /**
+     * Admin rejects a pending offer batch (transfer not found / wrong amount). Nothing was debited
+     * from the package, so nothing is refunded here: the admin settles the transfer outside the app.
+     *
+     * @return \Illuminate\Support\Collection<int, GymOffer>
+     */
+    public function rejectOffers(GymOffer $offer, ?string $note)
+    {
+        $offers = $this->pendingBatch($offer);
+
+        DB::transaction(function () use ($offers, $note) {
+            foreach ($offers as $o) {
+                $o->update(['status' => GymOffer::REJECTED, 'is_active' => false, 'admin_note' => $note, 'reviewed_at' => now()]);
+            }
+            AuditLogger::log('offers_rejected', $offers->first(), [], ['batch' => $offers->first()->batch, 'note' => $note]);
+        });
+
+        $first = $offers->first();
+        Notifier::gym($first->gym, 'offer_rejected', [
+            'count'  => $offers->count(),
+            'reason' => Notifier::reason($note),
+        ], ['subject' => $first, 'data' => ['gym_id' => $first->gym_id]]);
+        Notifier::handled('offer_submitted', $first);
+
+        return $offers;
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, GymOffer>
+     */
+    private function pendingBatch(GymOffer $offer)
+    {
+        if (! $offer->isPending()) {
+            throw new BusinessException(__('This offer was already reviewed.'));
+        }
+
+        return GymOffer::with(['gym', 'services'])
+            ->when($offer->batch, fn ($q) => $q->where('batch', $offer->batch), fn ($q) => $q->whereKey($offer->id))
+            ->where('status', GymOffer::PENDING)
+            ->oldest('id')
+            ->get();
     }
 
     /**
@@ -276,7 +416,14 @@ class CatalogService
             'reach'            => $offer->reach,
             'valid_until'      => F::timestamp($offer->valid_until ?? $offer->ends_on?->copy()->endOfDay()),
             'publishing_fee'   => F::money($offer->publishing_fee),
-            'status'           => $offer->isLive() && (! $offer->ends_on || ! $offer->ends_on->isPast() || $offer->ends_on->isToday()) ? 'live' : 'expired',
+            'status'           => match (true) {
+                $offer->status === GymOffer::PENDING  => 'pending',
+                $offer->status === GymOffer::REJECTED => 'rejected',
+                $offer->isLive() && (! $offer->ends_on || ! $offer->ends_on->isPast() || $offer->ends_on->isToday()) => 'live',
+                default => 'expired',
+            },
+            'payment_method'   => $offer->payment_method ?? 'package',
+            'admin_note'       => $offer->admin_note,
             'booking_method'   => $offer->booking_method ?? 'app_today_or_tomorrow',
             'duration_days'    => (int) ($offer->duration_days ?: 1),
             'max_attendance'   => $offer->max_attendance,

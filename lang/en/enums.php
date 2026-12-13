@@ -12,7 +12,7 @@ return [
     'booked' => 'Booked', 'checked_in' => 'Checked in', 'cash_confirmed' => 'Waiting for your approval', 'disputed' => 'Disputed',
     'pending' => 'Pending', 'confirmed' => 'Confirmed', 'accepted' => 'Accepted', 'declined' => 'Declined',
     'vodafone_cash' => 'Vodafone Cash', 'insta_pay' => 'InstaPay', 'live' => 'Live',
-    'top_up' => 'Top-up', 'entry' => 'Entry commission', 'service' => 'Service commission', 'sale' => 'Resale fees', 'commission' => 'Commission', 'offer_fee' => 'Offer fee', 'ad_fee' => 'Ad fee', 'refund' => 'Refund', 'account_deletion' => 'Account deletion',
+    'top_up' => 'Top-up', 'entry' => 'Entry commission', 'service' => 'Service commission', 'sale' => 'Resale fees', 'commission' => 'Commission', 'offer_fee' => 'Offer fee', 'ad_fee' => 'Ad fee', 'refund' => 'Refund', 'signup_credit' => 'Welcome credit', 'account_deletion' => 'Account deletion',
     'booking' => 'Booking', 'membership' => 'Membership', 'freeze' => 'Freeze', 'subscription' => 'Subscription', 'resale' => 'Resale',
     'open' => 'Open', 'answered' => 'Answered', 'closed' => 'Closed',
     'free' => 'Free', 'package' => 'Package balance', 'manual_transfer' => 'Manual transfer',

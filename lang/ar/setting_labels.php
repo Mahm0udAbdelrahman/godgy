@@ -6,6 +6,7 @@ return [
         'sale' => 'بيع الاشتراك', 'negotiation' => 'التفاوض', 'features' => 'مفاتيح الخدمات (لكل الجيمات)', 'marketing' => 'التسويق',
     ],
     'otp_enabled'                            => 'تفعيل التسجيل برمز OTP',
+    'owner_signup_credit'                    => 'رصيد ترحيبي لصاحب الجيم الجديد (جنيه، 0 = مفيش)',
     'low_balance_threshold'                  => 'حد تنبيه انخفاض الرصيد (جنيه)',
     'low_balance_repeat_hours'               => 'تكرار التنبيه كل (ساعة)',
     'vodafone_cash_number'                   => 'رقم فودافون كاش للتحويل',

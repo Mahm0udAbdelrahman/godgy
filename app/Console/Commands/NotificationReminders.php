@@ -128,6 +128,7 @@ class NotificationReminders extends Command
     private function offersEnded(): void
     {
         GymOffer::with('gym')
+            ->where('status', GymOffer::PUBLISHED)
             ->whereNotNull('valid_until')
             ->whereBetween('valid_until', [now()->subDay(), now()])
             ->get()

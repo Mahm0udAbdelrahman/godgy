@@ -122,6 +122,10 @@
                             <label class="g-field">{{ __('Repeat the alert every (hours)') }}
                                 <input class="g-input g-ltr" name="low_balance_repeat_hours" type="number" min="1" max="168" step="1" value="{{ old('low_balance_repeat_hours', $values['low_balance_repeat_hours']) }}">
                             </label>
+                            <label class="g-field">{{ __('Welcome credit for new gym owners (EGP)') }}
+                                <input class="g-input g-ltr" name="owner_signup_credit" type="number" min="0" step="1" value="{{ old('owner_signup_credit', $num($values['owner_signup_credit'])) }}">
+                                <small class="g-setting__note">{{ __('Added once to the package when an owner signs up. 0 = off.') }}</small>
+                            </label>
                         </div>
                     </div>
                 </section>

@@ -572,6 +572,62 @@ class PlatformFlowTest extends TestCase
         $this->deleteJson(self::API . "/marketing/ads/{$ad['id']}")->assertForbidden();
     }
 
+    public function test_offers_paid_by_transfer_wait_for_admin_and_owner_welcome_credit(): void
+    {
+        // a new owner gets the welcome credit once (admin setting, default 500)
+        $token = $this->postJson(self::API . '/auth/register', [
+            'full_name' => 'New Owner', 'email' => 'no@test.test', 'phone' => '+201001234599',
+            'password' => 'password1', 'password_confirmation' => 'password1', 'role' => 'owner',
+        ])->assertCreated()->json('data.token');
+        $newOwner = User::where('email', 'no@test.test')->first();
+        $this->assertEquals(500, (float) app(WalletService::class)->walletOf($newOwner)->balance);
+        app(WalletService::class)->grantSignupCredit($newOwner);
+        $this->assertEquals(500, (float) app(WalletService::class)->walletOf($newOwner)->balance);
+        $this->assertNotEmpty($token);
+
+        app(SettingService::class)->set(['owner_signup_credit' => 0]);
+        $this->postJson(self::API . '/auth/register', [
+            'full_name' => 'Other Owner', 'email' => 'oo@test.test', 'phone' => '+201001234598',
+            'password' => 'password1', 'password_confirmation' => 'password1', 'role' => 'owner',
+        ])->assertCreated();
+        $this->assertEquals(0, (float) app(WalletService::class)->walletOf(User::where('email', 'oo@test.test')->first())->balance);
+
+        // offers paid by Vodafone Cash: nothing debited, pending until the admin confirms
+        $gym = $this->approvedGym();
+        Sanctum::actingAs($this->owner);
+        $url     = self::API . "/owner/gyms/{$gym->id}/offers";
+        $items   = ['items' => [['service_id' => $this->dayPassId, 'offer_price' => 50]], 'reach' => 'governorate', 'duration_days' => 1];
+        $balance = $this->balance();
+
+        $this->post($url, $items + ['payment_method' => 'vodafone_cash'], ['Accept' => 'application/json'])
+            ->assertStatus(422)->assertJsonValidationErrors('transfer_reference');
+        $offers = $this->post($url, $items + ['payment_method' => 'vodafone_cash', 'transfer_reference' => '01147474747', 'receipt' => UploadedFile::fake()->image('r.jpg')], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.offers.0.status', 'pending')->assertJsonPath('data.offers.0.payment_method', 'vodafone_cash')
+            ->assertJsonPath('message', 'Your offers were sent. They go live once we confirm your transfer.')->json('data.offers');
+        $this->assertEquals($balance, $this->balance());
+
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . '/offers?governorate_id=' . $gym->city_id)->assertJsonCount(0, 'data');
+
+        // admin publishes: live, the fee counts as platform revenue, still nothing debited
+        $offer = \App\Models\GymOffer::find($offers[0]['id']);
+        $this->assertNotNull($offer->receipt);
+        app(\App\Services\Gym\CatalogService::class)->publishOffers($offer);
+        $this->assertSame('published', $offer->fresh()->status);
+        $this->assertEquals(30, (float) PlatformTransaction::where('type', 'offer_fee')->where('reference_id', $offer->id)->value('amount'));
+        $this->assertEquals($balance, $this->balance());
+        $this->getJson(self::API . '/offers?governorate_id=' . $gym->city_id)->assertJsonCount(1, 'data');
+
+        // a second transfer the admin rejects never goes live; `instapay` is accepted as insta_pay
+        Sanctum::actingAs($this->owner);
+        $second = $this->postJson($url, $items + ['payment_method' => 'instapay', 'transfer_reference' => 'IP-1'])
+            ->assertCreated()->assertJsonPath('data.offers.0.payment_method', 'insta_pay')->json('data.offers.0.id');
+        app(\App\Services\Gym\CatalogService::class)->rejectOffers(\App\Models\GymOffer::find($second), 'No transfer found');
+        $this->getJson($url)->assertJsonFragment(['id' => $second, 'status' => 'rejected', 'admin_note' => 'No transfer found']);
+        $this->expectException(\App\Exceptions\BusinessException::class);
+        app(\App\Services\Gym\CatalogService::class)->publishOffers(\App\Models\GymOffer::find($second));
+    }
+
     public function test_orders_tab_code_confirm_reject_membership_block_and_todays_bookings(): void
     {
         $gym   = $this->approvedGym();

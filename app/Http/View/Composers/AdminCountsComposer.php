@@ -7,6 +7,7 @@ use App\Enums\MarketingAdStatusEnum;
 use App\Enums\TicketStatusEnum;
 use App\Enums\TopupStatusEnum;
 use App\Models\Gym;
+use App\Models\GymOffer;
 use App\Models\MarketingAd;
 use App\Models\SupportTicket;
 use App\Models\TopupRequest;
@@ -30,7 +31,9 @@ class AdminCountsComposer
         return Cache::remember('admin.counts', 30, fn () => [
             'gyms_pending'   => Gym::where('status', GymStatusEnum::PENDING)->count(),
             'topups_pending' => TopupRequest::where('status', TopupStatusEnum::PENDING)->count(),
-            'ads_pending'    => MarketingAd::where('status', MarketingAdStatusEnum::PENDING)->count(),
+            // ads + transfer-paid offer batches: both are reviewed on the Marketing page
+            'ads_pending'    => MarketingAd::where('status', MarketingAdStatusEnum::PENDING)->count()
+                + GymOffer::where('status', GymOffer::PENDING)->distinct()->count('batch'),
             'tickets_open'   => SupportTicket::where('status', TicketStatusEnum::OPEN)->count(),
         ]);
     }

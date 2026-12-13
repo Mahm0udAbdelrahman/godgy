@@ -83,6 +83,8 @@ return [
     // 9. العروض والإعلانات
     'offer'                        => ['title' => 'عروض النهارده في :gym', 'body' => ':service بـ :price ج.م بدل :regular:more — النهارده بس.'],
     'offer_expired'                => ['title' => 'العرض خلص', 'body' => 'عروض النهارده خلصت — جالك منها :bookings حجز.'],
+    'offer_live'                   => ['title' => 'عروضك نزلت', 'body' => 'اتأكدنا من التحويل — :count عروض نازلة لحد :until.'],
+    'offer_rejected'               => ['title' => 'عروضك اترفضت', 'body' => ':count عروض متنشرتش.:reason'],
     'ad_live'                      => ['title' => 'إعلانك نزل', 'body' => '":title" نازل :days يوم، لحد :until.'],
     'ad_rejected'                  => ['title' => 'إعلانك اترفض', 'body' => '":title" متنشرش.:reason'],
     'ad_rejected_refunded'         => ['title' => 'إعلانك اترفض', 'body' => '":title" متنشرش.:reason رجعنا :fee ج.م لباقتك.'],
@@ -110,6 +112,7 @@ return [
         'resale_cancelled'      => ['title' => 'بيع اتلغى بعد الدفع', 'body' => 'بيع رقم :sale لـ :plan في :gym اتلغى عند خطوة :step — اتأكد إن :buyer رجعله فلوسه.'],
         'ad_submitted'          => ['title' => 'إعلان مستني المراجعة', 'body' => '":title" من :author — :days يوم، :fee ج.م.'],
         'ad_submitted_transfer' => ['title' => 'إعلان مستني المراجعة', 'body' => '":title" من :author — :days يوم، :fee ج.م (تحويل يدوي رقم :reference — اتأكد منه).'],
+        'offer_submitted_transfer' => ['title' => 'عروض مستنية المراجعة', 'body' => ':gym — :count عروض، :days يوم، :fee ج.م بـ:method (رقم التحويل :reference — اتأكد منه).'],
         'ad_reported'           => ['title' => 'إعلان عليه بلاغ', 'body' => '":title" عليه بلاغ: ":reason". :count بلاغ لحد دلوقتي.'],
         'review_low'            => ['title' => 'تقييم ضعيف', 'body' => ':gym خد نجمة واحدة:comment — المتوسط :average.'],
         'account_deleted'       => ['title' => 'مالك جيم مسح حسابه', 'body' => ':owner (:gym) — رصيد :balance ج.م، :plans اشتراك شغال، :bookings حجز. محتاج متابعة.'],
@@ -120,6 +123,6 @@ return [
         'gym_submitted' => 'مراجعة جيم', 'gym_resubmitted' => 'جيم اتبعت تاني', 'gym_closed' => 'جيم قفل',
         'topup_requested' => 'طلبات الشحن', 'balance_low' => 'رصيد قليل', 'balance_empty' => 'رصيد خلص',
         'cash_disputed' => 'النزاعات', 'resale_cancelled' => 'بيع اتلغى', 'ad_submitted' => 'إعلانات للمراجعة',
-        'ad_reported' => 'إعلانات عليها بلاغ', 'review_low' => 'تقييمات ضعيفة', 'account_deleted' => 'حسابات اتمسحت',
+        'offer_submitted' => 'عروض للمراجعة', 'ad_reported' => 'إعلانات عليها بلاغ', 'review_low' => 'تقييمات ضعيفة', 'account_deleted' => 'حسابات اتمسحت',
     ],
 ];

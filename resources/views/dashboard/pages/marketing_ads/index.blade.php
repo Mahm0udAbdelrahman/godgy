@@ -14,6 +14,59 @@
             </form>
         </x-slot:actions>
 
+        @if ($pendingOffers->isNotEmpty())
+            <h6 class="mb-2">{{ __("Today's offers waiting for transfer confirmation") }}</h6>
+            <div class="table-responsive mb-5">
+                <table class="table table-striped table-bordered text-center align-middle">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Gym') }}</th>
+                            <th>{{ __('Offers') }}</th>
+                            <th>{{ __('Days') }}</th>
+                            <th>{{ __('Fee') }}</th>
+                            <th>{{ __('Payment') }}</th>
+                            <th>{{ __('Date') }}</th>
+                            <th>{{ __('Actions') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($pendingOffers as $batch)
+                            @php($first = $batch->first())
+                            <tr>
+                                <td>{{ $first->gym?->name_ar }}<br><small>{{ $first->gym?->owner?->name }} — {{ $first->gym?->owner?->phone }}</small></td>
+                                <td class="text-start">
+                                    @foreach ($batch as $offer)
+                                        <div>{{ $offer->title }} — <strong>{{ number_format($offer->price) }}</strong> {{ __('EGP') }}</div>
+                                    @endforeach
+                                </td>
+                                <td>{{ $first->duration_days }}</td>
+                                <td>{{ number_format($first->publishing_fee, 2) }}</td>
+                                <td>
+                                    {{ __('enums.' . $first->payment_method) }}<br>
+                                    <small class="g-ltr">{{ $first->transfer_reference }}</small>
+                                    @if ($first->receipt)<br><a href="{{ asset('storage/' . $first->receipt) }}" target="_blank">{{ __('Receipt') }}</a>@endif
+                                </td>
+                                <td>{{ $first->created_at->format('Y-m-d H:i') }}</td>
+                                <td>
+                                    @can('marketing_ads-update')
+                                        <form method="post" action="{{ route('Admin.offers.publish', $first) }}" class="mb-1">
+                                            @csrf
+                                            <button class="btn btn-success btn-sm w-100">{{ __('Publish') }}</button>
+                                        </form>
+                                        <form method="post" action="{{ route('Admin.offers.reject', $first) }}" class="flex gap-1">
+                                            @csrf
+                                            <input name="note" class="form-control form-control-sm" placeholder="{{ __('Note') }}">
+                                            <button class="btn btn-danger btn-sm">{{ __('Reject') }}</button>
+                                        </form>
+                                    @endcan
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
         <div class="table-responsive">
             <table class="table table-striped table-bordered text-center align-middle">
                 <thead>

@@ -26,6 +26,12 @@ class DashboardPagesTest extends TestCase
         $gymId = \App\Models\Gym::value('id');
         $walletId = \App\Models\Wallet::value('id');
 
+        // a transfer-paid offer waiting on the Marketing page
+        $pending = \App\Models\Gym::find($gymId)->offers()->create([
+            'title' => 'Day pass', 'price' => 40, 'reach' => 'governorate', 'duration_days' => 1, 'publishing_fee' => 25,
+            'is_active' => false, 'status' => 'pending', 'payment_method' => 'vodafone_cash', 'transfer_reference' => '0114', 'batch' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+
         $pages = [
             '/admin/home', '/admin/gym-requests', "/admin/gym-requests/{$gymId}", '/admin/topups', '/admin/topup-packages',
             '/admin/services', '/admin/settings', '/admin/locations', '/admin/finance/wallets', "/admin/finance/wallets/{$walletId}",
@@ -46,8 +52,13 @@ class DashboardPagesTest extends TestCase
             $this->assertSame(200, $status, "{$page} returned {$status}");
         }
 
+        $this->actingAs($admin)->get('/admin/marketing-ads')->assertSee('0114');
+        $this->actingAs($admin)->post("/admin/offers/{$pending->id}/publish")->assertRedirect();
+        $this->assertSame('published', $pending->fresh()->status);
+
         $trainee = User::where('type', UserTypeEnum::TRAINEE)->first();
         $this->actingAs($trainee)->get('/admin/settings')->assertForbidden();
+        $this->actingAs($trainee)->post("/admin/offers/{$pending->id}/reject")->assertForbidden();
     }
 
     public function test_admin_sees_bookings_and_booking_details(): void
@@ -142,10 +153,11 @@ class DashboardPagesTest extends TestCase
         $this->actingAs($admin)->put('/admin/settings/commissions', [
             'rates' => [$service->id => 12.5],
             'freeze_fee_rate' => 30, 'freeze_platform_share' => 30, 'sale_seller_fee_rate' => 4, 'sale_buyer_fee_rate' => 6,
-            'low_balance_threshold' => 150, 'low_balance_repeat_hours' => 12, 'marketing_fee' => 0, 'offer_publishing_fee' => 30,
+            'low_balance_threshold' => 150, 'low_balance_repeat_hours' => 12, 'owner_signup_credit' => 300, 'marketing_fee' => 0, 'offer_publishing_fee' => 30,
             'marketing_paid' => 0,
         ])->assertRedirect('/admin/settings/commissions')->assertSessionHasNoErrors();
         $this->assertEquals(12.5, (float) $service->fresh()->commission_rate);
         $this->assertEquals(6.0, app(\App\Services\SettingService::class)->get('sale_buyer_fee_rate'));
+        $this->assertEquals(300.0, app(\App\Services\SettingService::class)->get('owner_signup_credit'));
     }
 }

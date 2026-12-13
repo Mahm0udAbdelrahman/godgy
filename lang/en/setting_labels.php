@@ -6,6 +6,7 @@ return [
         'sale' => 'Subscription sale', 'negotiation' => 'Negotiation', 'features' => 'Feature switches (all gyms)', 'marketing' => 'Marketing',
     ],
     'otp_enabled'                            => 'Enable OTP phone verification',
+    'owner_signup_credit'                    => 'Welcome credit for new gym owners (EGP, 0 = off)',
     'low_balance_threshold'                  => 'Low balance alert threshold (EGP)',
     'low_balance_repeat_hours'               => 'Repeat the alert every (hours)',
     'vodafone_cash_number'                   => 'Vodafone Cash number for transfers',

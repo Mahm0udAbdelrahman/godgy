@@ -56,6 +56,8 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 | Ad day rates while posting is free | `marketing_paid` off → no fee and `marketing_ad_day_rates` is sent as `{}`. |
 | `day_price` with the flat fee | `round(fee ÷ duration_days)`. |
 | Ad `area_name` | The advertiser's own area, else their gym's area. `seller_role` = `trainee` for a trainee account, else `owner`. |
+| Offer payment (2026-12-13) | `POST /owner/gyms/{gym}/offers` takes optional `payment_method`: `package` (default — debited now, 402 if the balance is short, live at once) or a manual transfer `vodafone_cash` / `insta_pay` (`instapay` accepted) / `manual_transfer` with `transfer_reference` and / or a `receipt` image (multipart; one of them required, else 422 on `transfer_reference`). Transfer offers come back with `status: "pending"` and message "Your offers were sent…"; trainees don't see them. The admin publishes or rejects the whole request at once on the dashboard Marketing page; publishing starts the `duration_days` window from that day and sends `offer_live` to the gym plus the usual `offer` push to trainees; rejecting sends `offer_rejected` (`admin_note` is the reason). `OwnerOffer` gains `payment_method`, `admin_note` and the statuses `pending` / `rejected`. |
+| Owner welcome credit (2026-12-13) | Admin setting `owner_signup_credit` (default EGP 500, Commissions page; `0` = off) is credited once to a new owner's package at sign-up (email or Google), ledger type `signup_credit`. |
 | Older bundle offers | Still listed. `sum_of_prices` / `original_price` is the one service's cheapest window for new offers, the old bundle sum for older ones. |
 
 ## Trainee plans (§4.9)

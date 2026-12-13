@@ -22,6 +22,7 @@ class SettingService
         'otp_enabled'                 => [false, 'bool', 'auth'],
         // wallet
         'low_balance_threshold'       => [100, 'decimal', 'wallet'],
+        'owner_signup_credit'         => [500, 'decimal', 'wallet'],   // free package credit for a new gym owner, once (0 = off)
         'low_balance_repeat_hours'    => [24, 'int', 'wallet'],
         'vodafone_cash_number'        => ['', 'string', 'wallet'],
         'admin_transfer_name'         => ['GODGY for Sports Services', 'string', 'wallet'],

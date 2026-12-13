@@ -14,6 +14,7 @@ enum WalletTransactionTypeEnum: string
     case OFFER_FEE = 'offer_fee';
     case MARKETING_FEE = 'ad_fee';
     case REFUND = 'refund';
+    case SIGNUP_CREDIT = 'signup_credit';  // free starting credit for a new owner (admin setting)
     case ACCOUNT_DELETION = 'account_deletion';
 
     public static function values(): array

@@ -48,7 +48,7 @@ class LoginService
         ]);
 
         if ($user->isGymOwner()) {
-            $this->wallet->walletOf($user);
+            $this->wallet->grantSignupCredit($user);
         }
         self::welcome($user);
 
@@ -125,7 +125,7 @@ class LoginService
                         'locale'            => app()->getLocale(),
                     ]);
                     if ($user->isGymOwner()) {
-                        $this->wallet->walletOf($user);
+                        $this->wallet->grantSignupCredit($user);
                     }
                     self::welcome($user);
 
