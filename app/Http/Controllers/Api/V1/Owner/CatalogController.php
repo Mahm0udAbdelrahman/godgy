@@ -22,7 +22,10 @@ class CatalogController extends OwnerController
     {
         $this->authorizeGym($gym);
 
-        return $this->data($this->allPricing($gym));
+        // only bookable services: active, and their catalog type not hidden by admin
+        $services = $gym->services()->available()->with(['service', 'priceTiers'])->oldest('id')->get();
+
+        return $this->data($services->map(fn (GymService $s) => $this->catalog->pricing($s))->values()->all());
     }
 
     public function storeService(ServiceRequest $request, Gym $gym)
