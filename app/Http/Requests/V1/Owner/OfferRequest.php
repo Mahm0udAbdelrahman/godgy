@@ -12,7 +12,8 @@ use Illuminate\Validation\Validator;
  * for each, one offer per service. Errors use the contract's keys: service_ids, offer_price,
  * duration_days, reach.
  *
- * Payment (2026-12-13): payment_method `package` (default, from the package balance) or a manual
+ * Payment (2026-12-13): payment_method `package` (default, from the package balance; `balance` and
+ * `wallet` accepted) or a manual
  * transfer — `vodafone_cash`, `insta_pay` (`instapay` accepted), `manual_transfer` — with
  * transfer_reference and / or a receipt image; transfer-paid offers wait for the admin.
  */
@@ -38,8 +39,10 @@ class OfferRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if ($this->input('payment_method') === 'instapay') {
-            $this->merge(['payment_method' => 'insta_pay']);
+        $aliases = ['instapay' => 'insta_pay', 'balance' => 'package', 'wallet' => 'package'];
+        $method  = $this->input('payment_method');
+        if (is_string($method) && isset($aliases[$method])) {
+            $this->merge(['payment_method' => $aliases[$method]]);
         }
     }
 
