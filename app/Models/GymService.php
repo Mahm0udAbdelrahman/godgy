@@ -50,7 +50,17 @@ class GymService extends Model
 
     public function displayName(): string
     {
-        return $this->name ?: (string) $this->service?->translated('name');
+        $catalogName = (string) $this->service?->translated('name');
+        if (! $this->name) {
+            return $catalogName;
+        }
+        // a name that is just the catalog's (either language) follows the app language too
+        if ($this->service && in_array($this->name, [$this->service->name_en, $this->service->name_ar], true)) {
+            return $catalogName;
+        }
+
+        // common English names typed by owners / seeded, translated through lang/{locale}.json
+        return __($this->name);
     }
 
     public function isSubscription(): bool
