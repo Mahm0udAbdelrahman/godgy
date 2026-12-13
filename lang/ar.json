@@ -784,6 +784,7 @@
     "Pick 1, 2 or 3 days.": "اختار يوم أو يومين أو 3 أيام.",
     "Pick who sees the offer.": "اختار مين يشوف العرض.",
     "One of the services is not at this gym.": "خدمة من الخدمات مش موجودة في الجيم ده.",
+    ":name is not available for booking right now.": "خدمة :name مش متاحة للحجز دلوقتي.",
     "The offer price can't be above the regular price.": "سعر العرض مينفعش يكون أعلى من السعر العادي.",
     "Your offers are live until tonight.": "عروضك شغالة لحد النهارده بالليل.",
     "Your offers are live for :days days.": "عروضك شغالة لمدة :days أيام.",

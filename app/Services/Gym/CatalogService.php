@@ -168,13 +168,17 @@ class CatalogService
      */
     public function createOffers(Gym $gym, array $items, string $reach, int $days)
     {
-        $services = $gym->services()->available()->whereIn('id', array_column($items, 'service_id'))
+        $services = $gym->services()->whereIn('id', array_column($items, 'service_id'))
             ->with(['service', 'priceTiers'])->get()->keyBy('id');
 
         foreach ($items as $item) {
             $service = $services->get($item['service_id']);
             if (! $service) {
                 throw BusinessException::field('service_ids', __('One of the services is not at this gym.'));
+            }
+            // listed to the owner, but customers can't book it: paused, or its catalog type hidden by admin
+            if (! $service->isAvailable()) {
+                throw BusinessException::field('service_ids', __(':name is not available for booking right now.', ['name' => $service->displayName()]));
             }
             if ($item['offer_price'] > GymFacts::regularPrice($service)) {
                 throw BusinessException::field('offer_price', __("The offer price can't be above the regular price."));
