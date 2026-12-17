@@ -229,6 +229,55 @@
     });
   });
 
+  /* ---------------------------------------------------------- live regions */
+  // Parts of a page marked [data-live="key"] are fetched again from the page's own URL every
+  // [data-live-every] seconds (20 by default; also when the tab comes back) and swapped in place
+  // when they changed: new requests show up without a reload. Skipped while a dialog is open or
+  // the admin is working inside the part. A [data-live-count] that grows shows its
+  // [data-live-new] toast; [data-live-param] keeps what is on screen in the fetched URL.
+  (function () {
+    var first = document.querySelector('[data-live]');
+    if (!first || !window.fetch || !window.DOMParser) return;
+    var every = (parseInt(first.getAttribute('data-live-every'), 10) || 20) * 1000;
+    var busy = false;
+
+    function refresh() {
+      if (busy || document.hidden || document.querySelector('dialog[open]')) return;
+      busy = true;
+      // [data-live-param="key=value"] pins what is on screen (the gym being read) while the list moves
+      var url = new URL(window.location.href);
+      document.querySelectorAll('[data-live-param]').forEach(function (el) {
+        var pair = el.getAttribute('data-live-param').split('=');
+        if (pair[0] && !url.searchParams.has(pair[0])) url.searchParams.set(pair[0], pair[1] || '');
+      });
+      fetch(url.toString(), {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' }
+      })
+        .then(function (res) { return res.ok && !res.redirected ? res.text() : Promise.reject(); })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, 'text/html');
+          document.querySelectorAll('[data-live]').forEach(function (el) {
+            var next = doc.querySelector('[data-live="' + el.getAttribute('data-live') + '"]');
+            if (!next || next.outerHTML === el.outerHTML) return;
+            var active = document.activeElement;
+            if (active && active !== document.body && el.contains(active)) return;
+            var before = parseInt(el.getAttribute('data-live-count'), 10);
+            var after = parseInt(next.getAttribute('data-live-count'), 10);
+            var node = document.importNode(next, true);
+            el.replaceWith(node);
+            if (after > before && node.getAttribute('data-live-new')) toast(node.getAttribute('data-live-new'));
+          });
+        })
+        .catch(function () { /* offline or signed out: try again next time */ })
+        .finally(function () { busy = false; });
+    }
+
+    setInterval(refresh, every);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+    window.GodgyAdminRefresh = refresh;
+  })();
+
   /* ------------------------------------------- flash message from server */
   var flash = document.querySelector('[data-flash]');
   if (flash) toast(flash.getAttribute('data-flash'), flash.hasAttribute('data-flash-error'));

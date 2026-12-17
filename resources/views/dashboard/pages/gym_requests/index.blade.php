@@ -2,6 +2,7 @@
     A2 · Gym approvals (GODGY admin template)   route: Admin.gym_requests.index   ?status=&gym=&search=
     Controller passes: $status (string), $counts (status => total), $gyms (paginator), $gym (selected Gym|null)
     Actions are JSON (data-action): Admin.gym_requests.approve / reject / toggle
+    Live: the tabs, the queue and the detail (data-live) refresh every 20 s — godgy-admin.js
 --}}
 @extends('dashboard.layouts.app')
 
@@ -11,7 +12,9 @@
 @section('subtitle', __('Review a gym’s details before trainees can see it'))
 
 @section('topbar-actions')
-    <nav class="g-tabs" aria-label="{{ __('Filter by status') }}">
+    <nav class="g-tabs" aria-label="{{ __('Filter by status') }}" data-live="gym-tabs"
+         data-live-count="{{ $counts[GymStatusEnum::PENDING->value] ?? 0 }}"
+         data-live-new="{{ __('A new gym is waiting for review.') }}">
         @foreach ([GymStatusEnum::PENDING, GymStatusEnum::APPROVED, GymStatusEnum::REJECTED, GymStatusEnum::SUSPENDED, GymStatusEnum::DRAFT] as $s)
             <a href="{{ route('Admin.gym_requests.index', ['status' => $s->value]) }}" class="{{ $status === $s->value ? 'is-active' : '' }}"
                @if ($status === $s->value) aria-current="true" @endif>
@@ -23,7 +26,7 @@
 
 @section('content')
     <div class="g-split g-split--wide-start">
-        <div class="g-queue-list" aria-label="{{ __('Gyms') }}">
+        <div class="g-queue-list" aria-label="{{ __('Gyms') }}" data-live="gym-queue">
             @if (request('search'))
                 <div class="g-notice g-notice--info">
                     @include('dashboard.partials.icon', ['name' => 'search'])
@@ -51,7 +54,7 @@
         </div>
 
         @if ($gym)
-            <section class="g-panel g-detail" id="gym-{{ $gym->id }}" aria-labelledby="gym-name">
+            <section class="g-panel g-detail" id="gym-{{ $gym->id }}" aria-labelledby="gym-name" data-live="gym-detail" data-live-param="gym={{ $gym->id }}">
                 <div class="g-detail__head">
                     @foreach (collect([$gym->cover, $gym->logo])->filter()->merge($gym->images->pluck('path'))->take(2) as $photo)
                         <img class="g-photo" src="{{ asset('storage/' . $photo) }}" alt="">
@@ -148,7 +151,7 @@
                 </div>
             </section>
         @else
-            <div class="g-panel g-empty">
+            <div class="g-panel g-empty" data-live="gym-detail">
                 <strong>{{ __('Pick a gym to review') }}</strong>
                 {{ __('Its details, prices and photos will show here.') }}
             </div>

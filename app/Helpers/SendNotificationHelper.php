@@ -83,6 +83,13 @@ class SendNotificationHelper
 
         $report = $this->messaging->sendMulticast($message, $tokens);
 
+        // say why FCM refused a phone: a dead token is dropped below, anything else needs a look
+        foreach ($report->failures()->getItems() as $failure) {
+            Log::warning('FCM refused a push: ' . ($failure->error()?->getMessage() ?? 'unknown'), [
+                'token' => substr((string) $failure->target()->value(), 0, 8),
+            ]);
+        }
+
         DeviceToken::forget(array_merge($report->invalidTokens(), $report->unknownTokens()));
 
         return $report->successes()->count();
