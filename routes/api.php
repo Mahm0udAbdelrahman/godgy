@@ -165,6 +165,8 @@ Route::prefix('v1')->group(function () {
         // §8.9 Today's offers (one offer per service)
         Route::get('/gyms/{gym}/offers', [Owner\CatalogController::class, 'offers']);
         Route::post('/gyms/{gym}/offers', [Owner\CatalogController::class, 'storeOffer']);
+        Route::patch('/offers/{offer}', [Owner\CatalogController::class, 'updateOffer'])->whereNumber('offer');
+        Route::delete('/offers/{offer}', [Owner\CatalogController::class, 'destroyOffer'])->whereNumber('offer');
         Route::get('/gyms/{gym}/listing', [Owner\GymController::class, 'listing']);
 
         // §8.11 Reviews

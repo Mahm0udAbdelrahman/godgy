@@ -7,6 +7,7 @@ use App\Http\Requests\V1\Owner\NegotiationSettingsRequest;
 use App\Http\Requests\V1\Owner\OfferRequest;
 use App\Http\Requests\V1\Owner\ServiceRequest;
 use App\Models\Gym;
+use App\Models\GymOffer;
 use App\Models\GymService;
 use App\Services\Gym\CatalogService;
 use Illuminate\Http\Request;
@@ -22,8 +23,9 @@ class CatalogController extends OwnerController
     {
         $this->authorizeGym($gym);
 
-        // only bookable services: active, and their catalog type not hidden by admin
-        $services = $gym->services()->available()->with(['service', 'priceTiers'])->oldest('id')->get();
+        // paused services stay listed (the owner switches them back on here); a type the admin hid is left out
+        $services = $gym->services()->whereHas('service', fn ($q) => $q->where('is_visible', true))
+            ->with(['service', 'priceTiers'])->oldest('id')->get();
 
         return $this->data($services->map(fn (GymService $s) => $this->catalog->pricing($s))->values()->all());
     }
@@ -92,6 +94,34 @@ class CatalogController extends OwnerController
             $message,
             201,
         );
+    }
+
+    /**
+     * PATCH /owner/offers/{offer}: a new offer price (still at most the regular price) and / or reach.
+     * The fee, the service and the end time stay; an ended or rejected offer can't change.
+     */
+    public function updateOffer(Request $request, GymOffer $offer)
+    {
+        $this->authorizeGym($offer->gym, StaffPermissionEnum::SWITCHES_ADS->value);
+        $data = $request->validate([
+            'offer_price' => ['sometimes', 'required', 'numeric', 'min:1'],
+            'reach'       => ['sometimes', 'required', 'in:area,governorate'],
+        ]);
+        $offer = $this->catalog->updateOffer($offer, $data);
+
+        return $this->data($this->catalog->ownerOffer($offer), __('The offer was updated.'));
+    }
+
+    /**
+     * DELETE /owner/offers/{offer}: takes the offer off the app at once. The publishing fee is not
+     * refunded; bookings already made at the offer price keep it.
+     */
+    public function destroyOffer(GymOffer $offer)
+    {
+        $this->authorizeGym($offer->gym, StaffPermissionEnum::SWITCHES_ADS->value);
+        $this->catalog->deleteOffer($offer);
+
+        return $this->message(__('The offer was deleted.'));
     }
 
     private function allPricing(Gym $gym): array

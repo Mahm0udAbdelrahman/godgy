@@ -49,9 +49,14 @@ class GymOffer extends Model
 
         return $query->where('is_active', true)
             ->where('status', self::PUBLISHED)
-            ->where(fn ($q) => $q->whereNull('starts_on')->orWhere('starts_on', '<=', $today))
+            ->where(fn ($q) => $q->whereNull('starts_on')->orWhereDate('starts_on', '<=', $today))
             ->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>', now()))
-            ->where(fn ($q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today));
+            ->where(fn ($q) => $q->whereNull('ends_on')->orWhereDate('ends_on', '>=', $today))
+            // a service trainees can't book (paused, its type hidden by admin, or deleted) takes its offers off the app
+            ->whereHas('services')
+            ->whereDoesntHave('services', fn ($q) => $q->where(fn ($w) => $w
+                ->where('is_active', false)
+                ->orWhereHas('service', fn ($c) => $c->where('is_visible', false))));
     }
 
     public function isPending(): bool

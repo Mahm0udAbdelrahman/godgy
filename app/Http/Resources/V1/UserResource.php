@@ -25,6 +25,11 @@ class UserResource extends JsonResource
             'avatar'      => F::url($this->image),
             'height_cm'   => $this->height !== null ? (int) $this->height : null,
             'weight_kg'   => $this->weight !== null ? (int) round((float) $this->weight) : null,
+            // where the trainee lives (Edit profile) — Home opens on it
+            'governorate_id'   => $this->city_id,
+            'governorate_name' => $this->city?->translated('name'),
+            'area_id'          => $this->region_id,
+            'area_name'        => $this->region?->translated('name'),
             'permissions' => match (true) {
                 $this->isGymOwner() => StaffPermissionEnum::values(),
                 $this->isStaff()    => StaffPermissionEnum::filter($memberships->first()?->effectivePermissions() ?? []),

@@ -83,9 +83,12 @@ class GymController extends Controller
                 ->whereHas('gym', fn ($g) => $g->where('region_id', $area))
                 ->orWhere(fn ($r) => $r->where('reach', 'governorate')->whereHas('gym', fn ($g) => $g->whereIn('city_id', \App\Models\Region::whereKey($area)->select('city_id'))))))
             ->when(! $area && $gov, fn ($q) => $q->whereHas('gym', fn ($g) => $g->where('city_id', $gov)))
-            ->latest()
+            ->latest('id')
             ->limit(50)
-            ->get();
+            ->get()
+            // one offer per service: a newer offer on the same service replaces the older one
+            ->unique(fn ($offer) => $offer->gym_id . ':' . $offer->services->pluck('id')->sort()->implode(','))
+            ->values();
 
         GymOffer::whereIn('id', $offers->pluck('id'))->increment('views');
 

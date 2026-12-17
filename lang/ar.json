@@ -885,5 +885,8 @@
     "Mark this item as handled for the whole team?": "تعلّم العنصر ده إنه اتعمل لكل الفريق؟",
     "Mark handled": "اتعمل",
     "Something went wrong. Try again.": "حصلت مشكلة. جرب تاني.",
-    "New gyms, top-ups, ads and disputes appear here as soon as they arrive.": "الجيمات الجديدة وطلبات الشحن والإعلانات والنزاعات بتظهر هنا أول ما توصل."
+    "New gyms, top-ups, ads and disputes appear here as soon as they arrive.": "الجيمات الجديدة وطلبات الشحن والإعلانات والنزاعات بتظهر هنا أول ما توصل.",
+    "The offer was updated.": "اتعدّل العرض.",
+    "The offer was deleted.": "اتمسح العرض.",
+    "This offer has ended — it can only be deleted.": "العرض ده خلص — ممكن تمسحه بس."
 }

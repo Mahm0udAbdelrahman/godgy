@@ -402,6 +402,36 @@ class CatalogService
     /**
      * OwnerOffer.
      */
+    public function updateOffer(GymOffer $offer, array $data): GymOffer
+    {
+        if ($offer->status === GymOffer::REJECTED || ($offer->valid_until && $offer->valid_until->isPast())) {
+            throw BusinessException::field('offer_price', __('This offer has ended — it can only be deleted.'));
+        }
+        $offer->loadMissing('services.priceTiers', 'services.service');
+        if (array_key_exists('offer_price', $data)) {
+            foreach ($offer->services as $service) {
+                if ($data['offer_price'] > GymFacts::regularPrice($service)) {
+                    throw BusinessException::field('offer_price', __("The offer price can't be above the regular price."));
+                }
+            }
+            $offer->price = $data['offer_price'];
+        }
+        if (array_key_exists('reach', $data)) {
+            $offer->reach = $data['reach'];
+        }
+        $offer->save();
+
+        return $offer->refresh()->load('services.priceTiers', 'services.service');
+    }
+
+    public function deleteOffer(GymOffer $offer): void
+    {
+        DB::transaction(function () use ($offer) {
+            $offer->services()->detach();
+            $offer->delete();
+        });
+    }
+
     public function ownerOffer(GymOffer $offer): array
     {
         $offer->loadMissing('services.priceTiers');
