@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * Offer ad: a bundle of gym services at a lower price, created by the owner.
@@ -41,6 +42,16 @@ class GymOffer extends Model
     public function services()
     {
         return $this->belongsToMany(GymService::class, 'gym_offer_service');
+    }
+
+    /**
+     * One offer per service of a gym: the newest wins (offers must be ordered newest first).
+     */
+    public static function newestPerService(Collection $offers): Collection
+    {
+        return $offers
+            ->unique(fn (self $offer) => $offer->gym_id . ':' . $offer->services->pluck('id')->sort()->implode(','))
+            ->values();
     }
 
     public function scopeRunning($query)

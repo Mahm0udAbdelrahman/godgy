@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\V1;
 
+use App\Models\GymOffer;
 use App\Support\ApiFormat as F;
 use App\Support\GymFacts;
 use Illuminate\Http\Request;
@@ -29,6 +30,10 @@ class GymDetailsResource extends JsonResource
             'photos'       => $this->images->map(fn ($i) => F::url($i->path))->values()->all(),
             'is_favourite' => in_array($this->id, $request->attributes->get('favourite_gym_ids', [])),
             'services'     => GymServiceResource::collection($this->services->each->setRelation('gym', $this->resource))->resolve($request),
+            // today's offers running at this gym, whatever their reach (the trainee is on its page)
+            'offers'       => OfferAdResource::collection(GymOffer::newestPerService(
+                $this->offers()->running()->with(['services.service', 'services.priceTiers', 'gym.region'])->latest('id')->get()
+            ))->resolve($request),
         ];
     }
 }

@@ -85,10 +85,9 @@ class GymController extends Controller
             ->when(! $area && $gov, fn ($q) => $q->whereHas('gym', fn ($g) => $g->where('city_id', $gov)))
             ->latest('id')
             ->limit(50)
-            ->get()
-            // one offer per service: a newer offer on the same service replaces the older one
-            ->unique(fn ($offer) => $offer->gym_id . ':' . $offer->services->pluck('id')->sort()->implode(','))
-            ->values();
+            ->get();
+        // one offer per service: a newer offer on the same service replaces the older one
+        $offers = GymOffer::newestPerService($offers);
 
         GymOffer::whereIn('id', $offers->pluck('id'))->increment('views');
 

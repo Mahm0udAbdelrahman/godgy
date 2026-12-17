@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Contract §3.11 OfferAd (Today's offers, trainee side).
+ * Contract §3.11 OfferAd (Today's offers, trainee side) — also the gym page's `offers`.
  */
 class OfferAdResource extends JsonResource
 {
@@ -22,6 +22,7 @@ class OfferAdResource extends JsonResource
             'title'          => $this->title,
             'body'           => $this->description,
             'service_names'  => $this->services->map->displayName()->values()->all(),
+            'service_kinds'  => $this->services->map(fn ($s) => $s->kind?->value)->filter()->values()->all(),
             'bundle_price'   => F::money($this->price),
             'original_price' => GymFacts::offerRegularPrice($this->services),
             'ends_at'        => F::timestamp($this->valid_until ?? $this->ends_on?->copy()->endOfDay()),
