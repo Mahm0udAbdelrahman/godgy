@@ -267,7 +267,9 @@ class Notifier
 
     public static function definition(string $key): array
     {
-        $def = config("notifications.types.$key");
+        // Not config("notifications.types.$key"): the dots in admin keys
+        // ("admin.balance_low") would be read as nesting and never match.
+        $def = config('notifications.types', [])[$key] ?? null;
         if (! $def) {
             throw new \InvalidArgumentException("Unknown notification key [$key].");
         }
