@@ -5,6 +5,7 @@ namespace App\Services\Gym;
 use App\Enums\BookingStatusEnum;
 use App\Enums\CashPaymentStatusEnum;
 use App\Enums\ServiceKindEnum;
+use App\Enums\SubscriptionSaleStatusEnum;
 use App\Exceptions\BusinessException;
 use App\Models\Booking;
 use App\Models\CashPayment;
@@ -12,6 +13,7 @@ use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymService;
 use App\Models\Rating;
+use App\Models\ResaleTrial;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\CashPaymentService;
@@ -46,6 +48,10 @@ class ReceptionService
             if ($id) {
                 return Booking::find($id);
             }
+            // a trial pass's own QR (the market card) opens its free booking
+            if ($trial = CodeGenerator::parseQr($qr, 'trial')) {
+                return ResaleTrial::find($trial)?->booking;
+            }
             $code = $qr;   // the trainee app falls back to the plain code
         }
 
@@ -66,13 +72,17 @@ class ReceptionService
 
         return match (true) {
             $booking->gym_id !== $gym->id => __('This booking is for :gym.', ['gym' => $booking->gym?->translated('name')]),
+            // a trial visit lasts while its plan is on the market
+            $booking->isTrial() && $booking->status === BookingStatusEnum::BOOKED
+                && ! in_array($booking->trial?->sale?->status, [SubscriptionSaleStatusEnum::LISTED, SubscriptionSaleStatusEnum::RESERVED], true)
+                => __('This plan is no longer on the market.'),
             in_array($booking->status, [BookingStatusEnum::CANCELLED, BookingStatusEnum::EXPIRED], true) => __('This booking was cancelled.'),
             in_array($booking->status, [BookingStatusEnum::CASH_CONFIRMED, BookingStatusEnum::COMPLETED, BookingStatusEnum::DISPUTED], true)
                 => __('Already used — entry confirmed at :time.', ['time' => $booking->cash_confirmed_at?->copy()->setTimezone(GymFacts::tz())->format('H:i') ?? '—']),
             // the date only, never the time of day; a plan bought earlier starts on any later day
-            $booking->subscription_id === null && $booking->subscription_sale_id === null && $booking->booking_date->toDateString() !== GymFacts::today()
+            $booking->subscription_id === null && $booking->subscription_sale_id === null && ! $booking->isTrial() && $booking->booking_date->toDateString() !== GymFacts::today()
                 => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
-            ($booking->subscription_id !== null || $booking->subscription_sale_id !== null) && $booking->booking_date->toDateString() > GymFacts::today()
+            ($booking->subscription_id !== null || $booking->subscription_sale_id !== null || $booking->isTrial()) && $booking->booking_date->toDateString() > GymFacts::today()
                 => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
             default => null,
         };
@@ -88,10 +98,11 @@ class ReceptionService
             return $this->invalid($gym, strtoupper(trim((string) ($code ?? $qr))), __('No booking with this code.'));
         }
 
-        $booking->loadMissing(['gym', 'trainee', 'gymService.service', 'gymOffer', 'sale.seller']);
+        $booking->loadMissing(['gym', 'trainee', 'gymService.service', 'gymOffer', 'sale.seller', 'trial.sale.seller']);
         $reason  = $this->invalidReason($booking, $gym);
         $valid   = $reason === null;
         $price   = (int) round((float) $booking->price);
+        $isTrial = $booking->isTrial();
         $due     = $valid ? $price : 0;
         [$rate, $commission] = $this->commission->forBooking($booking, $due);
         $commission = $valid ? $commission : 0;
@@ -108,13 +119,17 @@ class ReceptionService
             'trainee_rating'  => $this->traineeRating($trainee),
             // days the trainee checked in on their running plan at this gym (null: no plan here)
             'plan_check_in_days' => $this->planCheckInDays($trainee, $gym),
-            'service_name'    => $booking->gymOffer?->title ?? (string) $booking->gymService?->displayName(),
+            'service_name'    => $isTrial
+                ? __('Trial visit — :seller\'s plan', ['seller' => (string) $booking->trial?->sale?->seller?->name])
+                : ($booking->gymOffer?->title ?? (string) $booking->gymService?->displayName()),
             'date'            => F::date($booking->booking_date),
             'window'          => $booking->tier?->value,
             'window_from'     => F::time($booking->window_starts_at),
             'window_to'       => F::time($booking->window_ends_at),
             // `resale`: the buyer takes over [resale.seller_name]'s plan once they approve the amount
-            'kind'            => $sale ? 'resale' : ($booking->subscription_id ? 'plan' : 'visit'),
+            'kind'            => $isTrial ? 'trial' : ($sale ? 'resale' : ($booking->subscription_id ? 'plan' : 'visit')),
+            // a trial visit: free — nothing to collect, no commission, nothing to approve
+            'trial_id'        => $booking->resale_trial_id,
             'resale'          => $sale ? [
                 'listing_id'   => $sale->id,
                 'seller_name'  => (string) $sale->seller?->name,
@@ -130,7 +145,7 @@ class ReceptionService
                 default                               => 'regular',
             },
             'service_price'   => $price,
-            'add_ons'         => $valid && ! $sale ? $this->addOns($booking) : [],
+            'add_ons'         => $valid && ! $sale && ! $isTrial ? $this->addOns($booking) : [],
             'is_valid'        => $valid,
             'invalid_reason'  => $reason,
             'cash_to_collect' => $due,
@@ -175,6 +190,10 @@ class ReceptionService
      */
     public function confirm(User $staff, Gym $gym, Booking $booking, int $amountReceived, ?array $addOnIds, ?int $branchId): array
     {
+        if ($booking->isTrial()) {
+            return $this->confirmTrial($staff, $gym, $booking, $branchId);
+        }
+
         // A repeat of a confirmation that already went through answers the same confirmation
         if (in_array($booking->status, [BookingStatusEnum::CASH_CONFIRMED, BookingStatusEnum::COMPLETED, BookingStatusEnum::DISPUTED], true)
             && $booking->gym_id === $gym->id && ($payment = $this->payments->latestFor($booking))) {
@@ -208,10 +227,74 @@ class ReceptionService
     }
 
     /**
+     * Lets a trial visit in: no cash, no commission, nothing for the trainee to approve — the
+     * booking is done at once and the trial pass used. A repeat answers the same confirmation.
+     */
+    private function confirmTrial(User $staff, Gym $gym, Booking $booking, ?int $branchId): array
+    {
+        $booking = DB::transaction(function () use ($staff, $gym, $booking, $branchId) {
+            $booking = Booking::with(['gym', 'trainee', 'trial.sale'])->whereKey($booking->id)->lockForUpdate()->first();
+            if ($booking->status === BookingStatusEnum::COMPLETED && $booking->gym_id === $gym->id) {
+                return $booking;
+            }
+            if ($reason = $this->invalidReason($booking, $gym)) {
+                throw new BusinessException($reason);
+            }
+
+            $now = now();
+            $booking->update([
+                'status'            => BookingStatusEnum::COMPLETED,
+                'checked_in_at'     => $booking->checked_in_at ?? $now,
+                'cash_confirmed_at' => $now,
+                'branch_id'         => $branchId ?? $booking->branch_id,
+            ]);
+            $booking->trial?->update(['used_at' => $now]);
+            if (! CheckIn::where('booking_id', $booking->id)->exists()) {
+                CheckIn::create([
+                    'gym_id'        => $booking->gym_id,
+                    'branch_id'     => $branchId ?? $booking->branch_id,
+                    'trainee_id'    => $booking->trainee_id,
+                    'booking_id'    => $booking->id,
+                    'checked_in_by' => $staff->id,
+                    'method'        => 'code',
+                ]);
+            }
+            app(\App\Services\GymRequestService::class)->close($booking, \App\Enums\GymRequestStatusEnum::CONFIRMED, $staff);
+
+            return $booking;
+        });
+
+        return $this->trialConfirmation($booking);
+    }
+
+    private function trialConfirmation(Booking $booking): array
+    {
+        $booking->loadMissing(['trainee', 'gym.owner']);
+        $at = F::timestamp($booking->cash_confirmed_at);
+
+        return [
+            'booking_id'    => $booking->id,
+            'trial_id'      => $booking->resale_trial_id,
+            'reference'     => (string) $booking->code,
+            'status'        => 'approved',
+            'trainee_name'  => (string) $booking->trainee?->name,
+            'summary'       => __('Trial visit'),
+            'cash_received' => 0,
+            'commission'    => 0,
+            'balance_after' => (int) round((float) $this->wallet->walletOf($booking->gym->owner)->balance),
+            'confirmed_at'  => $at,
+            'approved_at'   => $at,
+        ];
+    }
+
+    /**
      * EntryConfirmation of the booking's operation at this gym.
      */
     public function operation(Gym $gym, Booking $booking): array
     {
+        if ($booking->isTrial() && $booking->gym_id === $gym->id && $booking->status === BookingStatusEnum::COMPLETED) {
+            return $this->trialConfirmation($booking);
+        }
         $payment = $booking->gym_id === $gym->id ? $this->payments->latestFor($booking) : null;
         if (! $payment) {
             throw BusinessException::notFound(__('Operation not found.'));

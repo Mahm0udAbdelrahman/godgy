@@ -55,6 +55,21 @@ class SubscriptionSaleService
         private GymRequestService $requests,
     ) {}
 
+    /**
+     * The plan left the market: trial visits not taken yet are cancelled and leave the gym's
+     * new bookings.
+     */
+    private function endTrials(SubscriptionSale $sale): void
+    {
+        Booking::whereIn('resale_trial_id', $sale->trials()->pluck('id'))
+            ->whereIn('status', [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN])
+            ->get()
+            ->each(function (Booking $b) {
+                $b->update(['status' => BookingStatusEnum::CANCELLED, 'cancelled_at' => now()]);
+                $this->requests->close($b, GymRequestStatusEnum::REJECTED);
+            });
+    }
+
     public static function relations(): array
     {
         return ['gym.region', 'subscription', 'trials', 'booking'];
@@ -163,6 +178,7 @@ class SubscriptionSaleService
 
             $this->releaseOffer($sale);
             $this->cancelBooking($sale);
+            $this->endTrials($sale);
             GymRequest::where('requestable_type', $sale->getMorphClass())->where('requestable_id', $sale->id)->pending()->delete();
             $sale->update(['status' => SubscriptionSaleStatusEnum::CANCELLED]);
 
@@ -197,10 +213,27 @@ class SubscriptionSaleService
             $this->rules->assertFeature($sale->gym, 'sale');
             $this->rules->assertAcceptsTrainees($sale->gym);
 
-            $trial = $sale->trials()->create([
-                'buyer_id' => $buyer->id,
-                'code'     => CodeGenerator::unique('resale_trials', 'code', 5, 'TR-'),
+            // a free booking, like any other: in the buyer's bookings and the gym's new bookings,
+            // started at reception with its code (digits, as the Orders tab types them)
+            $code  = CodeGenerator::unique('bookings', 'code', 6, 'GD-', digitsOnly: true);
+            $trial = $sale->trials()->create(['buyer_id' => $buyer->id, 'code' => $code]);
+            $plan  = $sale->subscription;
+            $booking = Booking::create([
+                'code'             => $code,
+                'trainee_id'       => $buyer->id,
+                'gym_id'           => $sale->gym_id,
+                'branch_id'        => $sale->gym?->mainBranch?->id,
+                'gym_service_id'   => $plan?->subscription_plan_id,
+                'booking_date'     => GymFacts::today(),
+                'tier'             => $plan?->tier,
+                'window_starts_at' => $plan?->window_starts_at,
+                'window_ends_at'   => $plan?->window_ends_at,
+                'price'            => 0,
+                'status'           => BookingStatusEnum::BOOKED,
+                'resale_trial_id'  => $trial->id,
             ]);
+            $trial->update(['booking_id' => $booking->id]);
+            $this->requests->open(GymRequestTypeEnum::BOOKING, $sale->gym, $buyer, $booking, 0, __('Trial visit'), $booking->branch_id);
 
             $opts = ['subject' => $trial, 'data' => ['listing_id' => $sale->id]];
             Notifier::users($sale->seller, 'listing_trial_used', ['gym' => Notifier::name($sale->gym)], $opts);
@@ -308,6 +341,7 @@ class SubscriptionSaleService
 
         $original = $this->moveToBuyer($sale);
         $sale->update(['status' => SubscriptionSaleStatusEnum::COMPLETED, 'buyer_confirmed_at' => now(), 'transferred_at' => now()]);
+        $this->endTrials($sale);
 
         $opts = ['subject' => $sale, 'suffix' => (string) ($sale->negotiation_offer_id ?? $sale->buyer_id), 'collapse' => 'listing-' . $sale->id,
             'data' => ['listing_id' => $sale->id]];
@@ -433,6 +467,7 @@ class SubscriptionSaleService
             $original = $this->moveToBuyer($sale);
 
             $sale->update(['status' => SubscriptionSaleStatusEnum::COMPLETED, 'seller_confirmed_at' => now()]);
+            $this->endTrials($sale);
             $this->requests->close($sale, GymRequestStatusEnum::CONFIRMED, $by);
 
             $params = ['plan' => $plan, 'gym' => Notifier::name($sale->gym), 'price' => (int) round((float) $sale->agreed_price),

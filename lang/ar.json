@@ -967,5 +967,9 @@
     "Renewal": "التجديد",
     "Freeze lengths must be between 1 and 30 days.": "مدد التجميد لازم تكون من 1 لـ 30 يوم.",
     "Freeze fees": "رسوم التجميد",
-    "Resale fees": "رسوم إعادة البيع"
+    "Resale fees": "رسوم إعادة البيع",
+    "This plan is no longer on the market.": "الاشتراك ده مبقاش معروض للبيع.",
+    "Trial visit — :seller's plan": "زيارة تجربة — اشتراك :seller",
+    "Trial visit": "زيارة تجربة",
+    "Trial visit confirmed — enjoy the workout.": "تم تأكيد زيارة التجربة — تمرين موفق."
 }

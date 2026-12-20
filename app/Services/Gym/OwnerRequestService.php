@@ -64,7 +64,7 @@ class OwnerRequestService
             ->where(fn ($q) => $q->where('type', '!=', GymRequestTypeEnum::BOOKING)
                 ->orWhereHasMorph('requestable', [Booking::class], fn ($b) => $b
                     ->whereIn('status', [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN])
-                    ->where(fn ($d) => $d->whereNotNull('subscription_id')
+                    ->where(fn ($d) => $d->whereNotNull('subscription_id')->orWhereNotNull('resale_trial_id')
                         ->orWhereDate('booking_date', '>=', GymFacts::today()))))
             ->when($branchId, fn ($q, $v) => $q->where(fn ($b) => $b->where('branch_id', $v)->orWhereNull('branch_id')))
             ->when($type, fn ($q, $v) => $q->where('type', $v))
@@ -217,7 +217,9 @@ class OwnerRequestService
             $row += [
                 'trainee_rating' => $this->reception->traineeRating($trainee),
                 'reference'      => 'BK-' . $item->id,
-                'service_name'   => $item->gymOffer?->title ?? (string) $item->gymService?->displayName(),
+                'service_name'   => $item->isTrial() ? __('Trial visit') : ($item->gymOffer?->title ?? (string) $item->gymService?->displayName()),
+                // visit | plan | resale | trial (a free trial visit of a listed plan)
+                'kind'           => $item->isTrial() ? 'trial' : ($item->subscription_sale_id ? 'resale' : ($item->subscription_id ? 'plan' : 'visit')),
                 'window'         => $item->tier?->value,
                 'window_from'    => F::time($item->window_starts_at),
                 'window_to'      => F::time($item->window_ends_at),
@@ -241,6 +243,7 @@ class OwnerRequestService
         $item = $request->requestable;
 
         return match (true) {
+            $item instanceof Booking && $item->isTrial() => __('Trial visit'),
             $item instanceof Booking       => $item->gymOffer?->title ?? (string) ($item->gymService?->displayName() ?: $request->details),
             $item instanceof GymMembership => __('Membership request'),
             default                        => (string) $request->details,
@@ -301,7 +304,8 @@ class OwnerRequestService
             ->map(fn (Booking $b) => [
                 'id'           => $b->id,
                 'trainee_name' => (string) $b->trainee?->name,
-                'service_name' => $b->gymOffer?->title ?? (string) $b->gymService?->displayName(),
+                'service_name' => $b->isTrial() ? __('Trial visit') : ($b->gymOffer?->title ?? (string) $b->gymService?->displayName()),
+                'kind'         => $b->isTrial() ? 'trial' : ($b->subscription_sale_id ? 'resale' : ($b->subscription_id ? 'plan' : 'visit')),
                 'window'       => $b->tier?->value,
                 'window_from'  => F::time($b->window_starts_at),
                 'window_to'    => F::time($b->window_ends_at),
@@ -430,21 +434,34 @@ class OwnerRequestService
             throw BusinessException::forbidden(__("You don't have permission for this."));
         }
 
-        $typed = preg_replace('/\D+/', '', (string) $code);
+        $typed = self::bareCode($code);
         if ($typed === '') {
             throw BusinessException::field('code', __("Type the trainee's code first."));
         }
         if (! in_array($booking->status, [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN], true)) {
             throw new BusinessException(__('This request was already handled.'));
         }
-        if (! hash_equals(preg_replace('/\D+/', '', (string) $booking->code), $typed)) {
+        if (! hash_equals(self::bareCode($booking->code), $typed)) {
             throw BusinessException::field('code', __('Wrong code ❌ check it with the trainee.'));
         }
 
         $amount = (int) round((float) $booking->price);
         $this->reception->confirm($user, $request->gym, $booking, $amount, [], $request->branch_id);
 
-        return __('Code confirmed — EGP :amount received ✓', ['amount' => $amount]);
+        return $booking->isTrial()
+            ? __('Trial visit confirmed — enjoy the workout.')
+            : __('Code confirmed — EGP :amount received ✓', ['amount' => $amount]);
+    }
+
+    /**
+     * "GD-482731" → "482731", "tr-8akyb" → "8AKYB": what the Orders tab compares.
+     */
+    private static function bareCode(?string $code): string
+    {
+        $code = strtoupper(trim((string) $code));
+        $code = preg_replace('/^(GD|TR)-/', '', $code);
+
+        return preg_replace('/[^A-Z0-9]+/', '', $code);
     }
 
     /**

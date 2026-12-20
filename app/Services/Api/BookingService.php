@@ -66,7 +66,7 @@ class BookingService
 
     public static function relations(): array
     {
-        return ['gym', 'gymService.service', 'gymOffer', 'review', 'payments'];
+        return ['gym', 'gymService.service', 'gymOffer', 'review', 'payments', 'trial'];
     }
 
     /**
