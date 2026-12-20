@@ -41,7 +41,12 @@ class ReceptionService
         private WalletService $wallet,
     ) {}
 
-    public function findBooking(?string $code, ?string $qr): ?Booking
+    /**
+     * The booking a QR or typed code names. Codes are 4 digits, unique among a gym's open
+     * bookings only, so this gym's open booking wins; older codes ("GD-482731", "TR-8AKYB") still
+     * work with or without their prefix.
+     */
+    public function findBooking(?string $code, ?string $qr, ?Gym $gym = null): ?Booking
     {
         if ($qr) {
             $id = CodeGenerator::parseQr($qr, 'booking');
@@ -56,11 +61,16 @@ class ReceptionService
         }
 
         $code = strtoupper(trim((string) $code));
-        if (ctype_digit($code)) {
-            $code = 'GD-' . $code;   // digits typed without the prefix, as in the Orders tab
+        $bare = preg_replace('/^(GD|TR)-/', '', $code);
+        if ($bare === '') {
+            return null;
         }
 
-        return $code === '' ? null : Booking::where('code', $code)->first();
+        return Booking::whereIn('code', array_values(array_unique([$code, $bare, 'GD-' . $bare, 'TR-' . $bare])))
+            ->when($gym, fn ($q) => $q->orderByRaw('CASE WHEN gym_id = ? THEN 0 ELSE 1 END', [$gym->id]))
+            ->orderByRaw("CASE WHEN status IN ('booked', 'checked_in') THEN 0 ELSE 1 END")
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -93,7 +103,7 @@ class ReceptionService
      */
     public function check(Gym $gym, ?string $code, ?string $qr): array
     {
-        $booking = $this->findBooking($code, $qr);
+        $booking = $this->findBooking($code, $qr, $gym);
         if (! $booking) {
             return $this->invalid($gym, strtoupper(trim((string) ($code ?? $qr))), __('No booking with this code.'));
         }

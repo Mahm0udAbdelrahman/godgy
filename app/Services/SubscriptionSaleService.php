@@ -214,8 +214,8 @@ class SubscriptionSaleService
             $this->rules->assertAcceptsTrainees($sale->gym);
 
             // a free booking, like any other: in the buyer's bookings and the gym's new bookings,
-            // started at reception with its code (digits, as the Orders tab types them)
-            $code  = CodeGenerator::unique('bookings', 'code', 6, 'GD-', digitsOnly: true);
+            // started at reception with its 4-digit code
+            $code  = CodeGenerator::entryCode($sale->gym_id);
             $trial = $sale->trials()->create(['buyer_id' => $buyer->id, 'code' => $code]);
             $plan  = $sale->subscription;
             $booking = Booking::create([
@@ -261,7 +261,7 @@ class SubscriptionSaleService
 
         $original = $sale->subscription;
         $booking  = Booking::create([
-            'code'                 => CodeGenerator::unique('bookings', 'code', 6, 'GD-', digitsOnly: true),
+            'code'                 => CodeGenerator::entryCode($sale->gym_id),
             'trainee_id'           => $buyer->id,
             'gym_id'               => $sale->gym_id,
             'branch_id'            => $sale->gym?->mainBranch?->id,

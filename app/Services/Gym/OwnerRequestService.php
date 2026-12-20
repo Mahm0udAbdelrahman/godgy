@@ -454,7 +454,7 @@ class OwnerRequestService
     }
 
     /**
-     * "GD-482731" → "482731", "tr-8akyb" → "8AKYB": what the Orders tab compares.
+     * "4827", "GD-482731" → "482731", "tr-8akyb" → "8AKYB": what the Orders tab compares.
      */
     private static function bareCode(?string $code): string
     {
