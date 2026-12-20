@@ -209,10 +209,11 @@ class NotificationReminders extends Command
 
         $tomorrow = $now->copy()->addDay();
         SubscriptionFreeze::with(['subscription.trainee', 'subscription.gym'])
-            ->where('status', FreezeStatusEnum::ACTIVE)
+            ->where('status', FreezeStatusEnum::ACTIVE)->where('fee_status', SubscriptionFreeze::FEE_OWED)
             ->whereBetween('ends_at', [$tomorrow->copy()->startOfDay()->utc(), $tomorrow->copy()->endOfDay()->utc()])
             ->each(fn (SubscriptionFreeze $f) => Notifier::users($f->subscription->trainee, 'freeze_ending', [
                 'from' => Notifier::date($f->ends_at),
+                'fee'  => (int) round((float) $f->fee),
             ], ['subject' => $f, 'collapse' => 'subscription-' . $f->subscription_id, 'data' => ['subscription_id' => $f->subscription_id]]));
 
         // ads whose last day is today

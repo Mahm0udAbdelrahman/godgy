@@ -903,5 +903,10 @@
     "Pick today or tomorrow.": "اختار النهارده أو بكرة.",
     "You can check in only on an active plan.": "تقدر تسجّل حضورك على اشتراك نشط بس.",
     "You've already checked in today.": "سجّلت حضورك النهارده خلاص.",
-    "Checked in — have a great workout!": "تم تسجيل حضورك — تمرين موفق!"
+    "Checked in — have a great workout!": "تم تسجيل حضورك — تمرين موفق!",
+    "Your plan is frozen until :date. Pay EGP :fee at the gym when you unfreeze.": "اشتراكك متجمد لحد :date. هتدفع :fee ج.م في الجيم لما تفك التجميد.",
+    "Freeze cancelled — your plan runs as before.": "التجميد اتلغى — اشتراكك شغال زي ما كان.",
+    "Go to the gym and pay EGP :fee to unfreeze your plan.": "روح الجيم وادفع :fee ج.م عشان يتفك التجميد.",
+    "Your unfreeze is already waiting for the gym — pay EGP :fee at reception.": "طلب فك التجميد مستني الجيم — ادفع :fee ج.م للاستقبال.",
+    "Unfreeze · :plan · :days-day freeze": "فك تجميد · :plan · تجميد :days يوم"
 }

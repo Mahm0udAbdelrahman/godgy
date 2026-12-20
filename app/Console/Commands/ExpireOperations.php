@@ -36,9 +36,21 @@ class ExpireOperations extends Command
             ->whereHasMorph('requestable', [Booking::class], fn ($q) => $q->where('status', BookingStatusEnum::EXPIRED))
             ->update(['status' => GymRequestStatusEnum::REJECTED, 'handled_at' => now()]);
 
+        // A freeze paid up front (before 2026-12) just ends; one whose fee is owed waits for the
+        // gym to confirm the unfreeze (no entry, no check-in until then)
         $freezes = SubscriptionFreeze::where('status', FreezeStatusEnum::ACTIVE)
-            ->where('ends_at', '<=', now())
+            ->where('ends_at', '<=', now())->where('fee_status', SubscriptionFreeze::FEE_PAID)
             ->update(['status' => FreezeStatusEnum::COMPLETED]);
+        $awaiting = SubscriptionFreeze::with(['subscription.trainee', 'subscription.gym'])->where('status', FreezeStatusEnum::ACTIVE)
+            ->where('ends_at', '<=', now())->where('fee_status', SubscriptionFreeze::FEE_OWED)->get();
+        foreach ($awaiting as $freeze) {
+            $freeze->update(['status' => FreezeStatusEnum::AWAITING_UNFREEZE]);
+            \App\Services\Notifier::users($freeze->subscription->trainee, 'freeze_awaiting_unfreeze', [
+                'gym' => \App\Services\Notifier::name($freeze->subscription->gym),
+                'fee' => (int) round((float) $freeze->fee),
+            ], ['subject' => $freeze, 'collapse' => 'subscription-' . $freeze->subscription_id,
+                'data' => ['subscription_id' => $freeze->subscription_id]]);
+        }
 
         // Unpaid freeze requests whose start passed more than a day ago are dropped
         SubscriptionFreeze::where('status', FreezeStatusEnum::PENDING_PAYMENT)
@@ -53,7 +65,7 @@ class ExpireOperations extends Command
 
         // Reminders (plan ending, low balance…) are sent by app:notification-reminders
 
-        $this->info("Expired: {$bookings} bookings, {$subscriptions} subscriptions, {$freezes} freezes.");
+        $this->info("Expired: {$bookings} bookings, {$subscriptions} subscriptions, {$freezes} freezes; {$awaiting->count()} freezes wait for the gym.");
 
         return self::SUCCESS;
     }

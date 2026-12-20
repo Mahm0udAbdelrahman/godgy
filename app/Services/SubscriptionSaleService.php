@@ -93,9 +93,11 @@ class SubscriptionSaleService
                 throw new BusinessException(__('Only an active plan can be sold.'));
             }
 
-            $frozen = $subscription->freezes()
-                ->whereIn('status', [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::PENDING_PAYMENT])
-                ->where('ends_at', '>', now())->exists();
+            $frozen = $subscription->freezes()->where(fn ($q) => $q
+                ->where('status', FreezeStatusEnum::AWAITING_UNFREEZE)
+                ->orWhere(fn ($q) => $q->whereIn('status', [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::PENDING_PAYMENT])
+                    ->where(fn ($q) => $q->where('ends_at', '>', now())->orWhere('fee_status', \App\Models\SubscriptionFreeze::FEE_OWED))))
+                ->exists();
             if ($frozen) {
                 throw new BusinessException(__('A frozen plan, or one with a freeze request, cannot be sold.'));
             }

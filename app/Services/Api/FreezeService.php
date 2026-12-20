@@ -22,12 +22,14 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Plan freeze (contract §4.9, §9.2):
+ * Plan freeze (contract §4.9, §9.2; client change request 2026-12, step 4):
  *  - fee = ceil(price ÷ duration_days × freeze_fee_rate × days), 1–30 days, once per plan
- *  - waits for the gym (pending request); the gym collects the fee in cash and GODGY's share
- *    (freeze_platform_share) is debited from the owner's package; the end date moves by the days
- *  - "Unfreeze": ends a running freeze early (stays used, nothing refunded, unused days are
- *    taken back from the end date) or withdraws a freeze the gym hasn't confirmed yet
+ *  - a freeze starts at once, with no gym request: the end date moves by the days and the fee is owed
+ *  - unfreezing always goes through the gym (an `unfreeze` request carrying the fee): the trainee
+ *    pays in cash, the gym confirms, GODGY's share (freeze_platform_share) is debited from the
+ *    gym's package, and frozen days not used come back off the end date
+ *  - when the days run out unconfirmed the freeze waits (`awaiting_unfreeze`: no entry, no check-in)
+ *  - a freeze that hasn't started is cancelled for free, at once
  */
 class FreezeService
 {
@@ -61,20 +63,22 @@ class FreezeService
         ];
     }
 
+    /**
+     * POST /subscriptions/{id}/freeze — starts at once, no gym request: the plan is frozen from
+     * `starts_at`, its end date moves by the days now, and the fee is owed until the trainee pays
+     * it at the gym to unfreeze (an `unfreeze` request the gym confirms).
+     */
     public function request(User $trainee, Subscription $subscription, array $data): SubscriptionFreeze
     {
         $this->subscriptions->assertOwner($trainee, $subscription);
         $this->assertDays((int) $data['days']);
         $this->rules->assertFeature($subscription->gym, 'freeze');
 
-        return DB::transaction(function () use ($trainee, $subscription, $data) {
+        $freeze = DB::transaction(function () use ($subscription, $data) {
             $subscription = Subscription::whereKey($subscription->id)->lockForUpdate()->first();
 
             if ($subscription->freeze_used) {
                 throw new BusinessException(__('You already used the one freeze of this plan.'));
-            }
-            if ($subscription->freezes()->where('status', FreezeStatusEnum::PENDING_PAYMENT)->exists()) {
-                throw new BusinessException(__('A freeze is already waiting for the gym.'));
             }
             if ($subscription->status !== SubscriptionStatusEnum::ACTIVE || ! $subscription->ends_at || $subscription->ends_at->isPast()) {
                 throw new BusinessException(__('Only an active plan can be frozen.'));
@@ -88,69 +92,92 @@ class FreezeService
             if ($start->lt(now()->subMinutes(10)) || $start->gte($subscription->ends_at)) {
                 throw BusinessException::field('starts_at', __('The freeze must start between now and the end of your plan.'));
             }
+            $start = $start->isPast() ? now() : $start;
 
             $freeze = $subscription->freezes()->create([
-                'days'      => $days,
-                'fee'       => $this->fee($subscription, $days),
-                'starts_at' => $start,
-                'ends_at'   => $start->copy()->addDays($days),
-                'status'    => FreezeStatusEnum::PENDING_PAYMENT,
+                'days'       => $days,
+                'fee'        => $this->fee($subscription, $days),
+                'fee_status' => SubscriptionFreeze::FEE_OWED,
+                'starts_at'  => $start,
+                'ends_at'    => $start->copy()->addDays($days),
+                'status'     => FreezeStatusEnum::ACTIVE,
             ]);
-
-            $request = $this->requests->open(GymRequestTypeEnum::FREEZE, $subscription->gym, $trainee, $freeze, (float) $freeze->fee,
-                __(':days-day freeze · :plan', ['days' => $days, 'plan' => $subscription->type->label()]));
-
-            Notifier::gym($subscription->gym, 'freeze_requested', [
-                'trainee' => $trainee->name,
-                'plan'    => Notifier::label('enums.' . $subscription->type->value),
-                'days'    => $days,
-                'from'    => Notifier::date($freeze->starts_at),
-                'fee'     => (int) round((float) $freeze->fee),
-            ], ['subject' => $freeze, 'id' => $request->id, 'collapse' => 'subscription-' . $subscription->id,
-                'data' => ['request_id' => $request->id, 'subscription_id' => $subscription->id, 'amount' => (int) round((float) $freeze->fee)]]);
+            $subscription->update(['freeze_used' => true, 'ends_at' => $subscription->ends_at->copy()->addDays($days)]);
 
             return $freeze;
         });
+
+        $subscription->refresh();
+        // a freeze planned for later is announced by the morning reminder on its day
+        if ($freeze->starts_at <= now()) {
+            Notifier::users($trainee, 'freeze_started', [
+                'plan'  => Notifier::label('enums.' . $subscription->type->value),
+                'gym'   => Notifier::name($subscription->gym),
+                'until' => Notifier::date($freeze->ends_at),
+            ], ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id, 'data' => ['subscription_id' => $subscription->id]]);
+        }
+
+        return $freeze;
     }
 
     /**
-     * The gym confirmed it collected the freeze fee in cash.
+     * The freeze holding the plan (running, or its days over and waiting for the gym), or a
+     * planned one that hasn't started.
+     */
+    public function openFreeze(Subscription $subscription): ?SubscriptionFreeze
+    {
+        return $subscription->freezes()
+            ->whereIn('status', [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::AWAITING_UNFREEZE, FreezeStatusEnum::PENDING_PAYMENT])
+            ->latest('id')->first();
+    }
+
+    /**
+     * The gym confirmed it collected the freeze fee in cash (the `unfreeze` request): the plan
+     * runs again, frozen days not used yet come back off the end date, the fee is paid and
+     * GODGY's share (freeze_platform_share) is debited from the gym's package.
      *
      * @return array{fee: int, admin_share: int}
      */
-    public function activate(SubscriptionFreeze $freeze, User $by): array
+    public function confirmUnfreeze(SubscriptionFreeze $freeze, User $by): array
     {
-        return DB::transaction(function () use ($freeze, $by) {
+        $result = DB::transaction(function () use ($freeze, $by) {
             $freeze       = SubscriptionFreeze::whereKey($freeze->id)->lockForUpdate()->first();
-            $subscription = Subscription::with('gym')->whereKey($freeze->subscription_id)->lockForUpdate()->first();
+            $subscription = Subscription::with(['gym', 'trainee'])->whereKey($freeze?->subscription_id)->lockForUpdate()->first();
 
-            if (! $freeze || $freeze->status !== FreezeStatusEnum::PENDING_PAYMENT) {
+            if (! $freeze || ! in_array($freeze->status, [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::AWAITING_UNFREEZE], true)
+                || $freeze->fee_status !== SubscriptionFreeze::FEE_OWED) {
                 throw new BusinessException(__('This request was already handled.'));
             }
 
-            $share = $this->adminShare((int) round((float) $freeze->fee));
+            $fee   = (int) round((float) $freeze->fee);
+            $share = $this->adminShare($fee);
             $this->wallet->deductCommission($subscription->gym, $share, $freeze,
                 __('Freeze share — :name', ['name' => $subscription->trainee?->name]), WalletTransactionTypeEnum::FREEZE, true);
 
-            $start = $freeze->starts_at->isPast() ? now() : $freeze->starts_at;
-            $freeze->update(['status' => FreezeStatusEnum::ACTIVE, 'starts_at' => $start, 'ends_at' => $start->copy()->addDays($freeze->days)]);
-            $subscription->update(['freeze_used' => true, 'ends_at' => $subscription->ends_at->copy()->addDays($freeze->days)]);
+            if ($freeze->status === FreezeStatusEnum::ACTIVE && $freeze->ends_at->isFuture()) {
+                // ended early: the frozen days not used come back off the end date
+                $usedDays   = $freeze->starts_at->isFuture() ? 0 : (int) ceil($freeze->starts_at->diffInHours(now()) / 24);
+                $unusedDays = max(0, $freeze->days - $usedDays);
+                $freeze->update(['status' => FreezeStatusEnum::ENDED_EARLY, 'ended_early_at' => now(), 'ends_at' => now(), 'fee_status' => SubscriptionFreeze::FEE_PAID]);
+                $subscription->update(['ends_at' => $subscription->ends_at->copy()->subDays($unusedDays)]);
+            } else {
+                $freeze->update(['status' => FreezeStatusEnum::COMPLETED, 'fee_status' => SubscriptionFreeze::FEE_PAID]);
+            }
 
             $this->requests->close($freeze, GymRequestStatusEnum::CONFIRMED, $by);
 
-            $fee  = (int) round((float) $freeze->fee);
-            $opts = ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id, 'data' => ['subscription_id' => $subscription->id]];
-            Notifier::users($subscription->trainee, 'freeze_confirmed', [
-                'gym'   => Notifier::name($subscription->gym),
-                'days'  => $freeze->days,
-                'from'  => Notifier::date($freeze->starts_at),
-                'until' => Notifier::date($subscription->ends_at),
-            ], $opts);
-            Notifier::gym($subscription->gym, 'freeze_fee_recorded', ['fee' => $fee, 'share' => $share],
-                ['subject' => $freeze, 'data' => ['amount' => $share]]);
-
-            return ['fee' => (int) round((float) $freeze->fee), 'admin_share' => $share];
+            return ['fee' => $fee, 'admin_share' => $share, 'subscription' => $subscription->fresh(['gym', 'trainee'])];
         });
+
+        $subscription = $result['subscription'];
+        Notifier::users($subscription->trainee, 'unfreeze_confirmed', [
+            'gym'   => Notifier::name($subscription->gym),
+            'until' => Notifier::date($subscription->ends_at),
+        ], ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id, 'data' => ['subscription_id' => $subscription->id]]);
+        Notifier::gym($subscription->gym, 'freeze_fee_recorded', ['fee' => $result['fee'], 'share' => $result['admin_share']],
+            ['subject' => $freeze, 'data' => ['amount' => $result['admin_share']]]);
+
+        return ['fee' => $result['fee'], 'admin_share' => $result['admin_share']];
     }
 
     public function adminShareRate(): float
@@ -164,7 +191,10 @@ class FreezeService
     }
 
     /**
-     * POST /subscriptions/{id}/unfreeze — one button, two meanings.
+     * POST /subscriptions/{id}/unfreeze — a freeze that hasn't started is cancelled at once and for
+     * free (the days come off the end date, the one freeze is free again). A running freeze, or one
+     * whose days are over, needs the gym: this opens an `unfreeze` request carrying the fee, which
+     * the trainee pays in cash at the gym; the gym's confirmation unfreezes the plan.
      *
      * @return string the message to show
      */
@@ -172,38 +202,65 @@ class FreezeService
     {
         $this->subscriptions->assertOwner($trainee, $subscription);
 
-        return DB::transaction(function () use ($trainee, $subscription) {
+        $outcome = DB::transaction(function () use ($trainee, $subscription) {
             $subscription = Subscription::with('gym')->whereKey($subscription->id)->lockForUpdate()->first();
-            $freeze = $subscription->freezes()->whereIn('status', [FreezeStatusEnum::PENDING_PAYMENT, FreezeStatusEnum::ACTIVE])
-                ->where('ends_at', '>', now())->latest('id')->lockForUpdate()->first();
+            $freeze = $subscription->freezes()
+                ->whereIn('status', [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::AWAITING_UNFREEZE, FreezeStatusEnum::PENDING_PAYMENT])
+                ->latest('id')->lockForUpdate()->first();
 
-            if (! $freeze) {
+            if (! $freeze || ($freeze->status === FreezeStatusEnum::ACTIVE && $freeze->fee_status === SubscriptionFreeze::FEE_PAID && $freeze->ends_at->isPast())) {
                 throw new BusinessException(__("This plan isn't frozen."));
             }
 
-            // Not confirmed by the gym yet: withdraw it; the owner's request disappears.
-            if ($freeze->status === FreezeStatusEnum::PENDING_PAYMENT) {
+            // Not started yet (or a request left from the old flow): cancel it, free and at once
+            if ($freeze->status === FreezeStatusEnum::PENDING_PAYMENT || $freeze->starts_at->isFuture()) {
+                $wasActive = $freeze->status === FreezeStatusEnum::ACTIVE;
                 $freeze->update(['status' => FreezeStatusEnum::CANCELLED]);
+                if ($wasActive) {
+                    $subscription->update(['freeze_used' => false, 'ends_at' => $subscription->ends_at->copy()->subDays($freeze->days)]);
+                }
                 GymRequest::where('requestable_type', $freeze->getMorphClass())->where('requestable_id', $freeze->id)->pending()->delete();
 
-                Notifier::gym($subscription->gym, 'freeze_withdrawn', ['trainee' => $trainee->name],
-                    ['subject' => $freeze, 'collapse' => 'subscription-' . $subscription->id]);
-
-                return __('Freeze request withdrawn.');
+                return ['cancelled', $freeze, null];
             }
 
-            // Confirmed (running or planned): end it now; the freeze stays used, the fee is not refunded,
-            // and the frozen days not used are taken back from the end date.
-            $usedDays   = $freeze->starts_at->isFuture() ? 0 : (int) ceil($freeze->starts_at->diffInHours(now()) / 24);
-            $unusedDays = max(0, $freeze->days - $usedDays);
+            // Paid before (the old flow): ending it early needs no gym
+            if ($freeze->fee_status === SubscriptionFreeze::FEE_PAID) {
+                $usedDays   = (int) ceil($freeze->starts_at->diffInHours(now()) / 24);
+                $unusedDays = max(0, $freeze->days - $usedDays);
+                $freeze->update(['status' => FreezeStatusEnum::ENDED_EARLY, 'ended_early_at' => now(), 'ends_at' => now()]);
+                $subscription->update(['ends_at' => $subscription->ends_at->copy()->subDays($unusedDays)]);
 
-            $freeze->update(['status' => FreezeStatusEnum::ENDED_EARLY, 'ended_early_at' => now(), 'ends_at' => now()]);
-            $subscription->update(['ends_at' => $subscription->ends_at->copy()->subDays($unusedDays)]);
+                return ['ended', $freeze, null];
+            }
 
-            Notifier::gym($subscription->gym, 'freeze_ended_early', ['trainee' => $trainee->name], ['subject' => $freeze]);
+            $open = GymRequest::where('requestable_type', $freeze->getMorphClass())->where('requestable_id', $freeze->id)->pending()->first();
+            if ($open) {
+                throw (new BusinessException(__('Your unfreeze is already waiting for the gym — pay EGP :fee at reception.', ['fee' => (int) round((float) $freeze->fee)])))
+                    ->withReason('unfreeze_already_requested');
+            }
 
-            return __('Unfrozen — your plan is running again.');
+            $request = $this->requests->open(GymRequestTypeEnum::UNFREEZE, $subscription->gym, $trainee, $freeze, (float) $freeze->fee,
+                __('Unfreeze · :plan · :days-day freeze', ['plan' => $subscription->type->label(), 'days' => $freeze->days]));
+
+            return ['requested', $freeze, $request];
         });
+
+        [$what, $freeze, $request] = $outcome;
+        $fee = (int) round((float) $freeze->fee);
+
+        return match ($what) {
+            'cancelled' => __('Freeze cancelled — your plan runs as before.'),
+            'ended'     => __('Unfrozen — your plan is running again.'),
+            default     => tap(__('Go to the gym and pay EGP :fee to unfreeze your plan.', ['fee' => $fee]), function () use ($subscription, $trainee, $freeze, $request, $fee) {
+                Notifier::gym($subscription->gym, 'unfreeze_requested', [
+                    'trainee' => $trainee->name,
+                    'plan'    => Notifier::label('enums.' . $subscription->type->value),
+                    'fee'     => $fee,
+                ], ['subject' => $freeze, 'id' => $request->id, 'collapse' => 'subscription-' . $subscription->id,
+                    'data' => ['request_id' => $request->id, 'subscription_id' => $subscription->id, 'amount' => $fee]]);
+            }),
+        };
     }
 
     private function assertDays(int $days): void

@@ -304,41 +304,149 @@ class PlatformFlowTest extends TestCase
         // fee = ceil(600 / 30 × 0.30 × 7) = 42
         $this->getJson(self::API . "/subscriptions/{$sub['id']}/freeze-quote?days=7")->assertJsonPath('data.fee', 42);
         $this->getJson(self::API . "/subscriptions/{$sub['id']}/freeze-quote?days=31")->assertStatus(422)->assertJsonValidationErrors('days');
-        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 7, 'starts_at' => now()->toIso8601ZuluString()])
-            ->assertOk()->assertJsonPath('data.pending_freeze.status', 'pending')->assertJsonPath('data.pending_freeze.fee', 42);
+        $endsAt = Subscription::find($sub['id'])->ends_at;
 
-        // withdraw a pending freeze: the owner's request disappears and the freeze is free again
-        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk()->assertJsonPath('message', 'Freeze request withdrawn.')
-            ->assertJsonPath('data.pending_freeze', null)->assertJsonPath('data.freeze_used', false);
+        // a freeze planned for tomorrow starts on its own; cancelling it before then is free and instant
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 7, 'starts_at' => now()->addDay()->toIso8601ZuluString()])
+            ->assertOk()->assertJsonPath('data.status', 'active')->assertJsonPath('data.freeze_used', true)
+            ->assertJsonPath('data.freeze.fee', 42)->assertJsonPath('data.freeze.fee_status', 'owed')
+            ->assertJsonPath('data.pending_freeze.status', 'confirmed');
+        $this->assertEquals($endsAt->copy()->addDays(7), Subscription::find($sub['id'])->ends_at);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk()
+            ->assertJsonPath('message', 'Freeze cancelled — your plan runs as before.')
+            ->assertJsonPath('data.freeze', null)->assertJsonPath('data.freeze_used', false);
+        $this->assertEquals($endsAt, Subscription::find($sub['id'])->ends_at);
         $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertStatus(409);
-        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 7, 'starts_at' => now()->toIso8601ZuluString()])->assertOk();
+
+        // freeze now: frozen at once, no request to the gym, the end date moves by 7 days
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 7, 'starts_at' => now()->toIso8601ZuluString()])
+            ->assertOk()->assertJsonPath('data.status', 'frozen')->assertJsonPath('data.freeze.unfreeze_requested', false);
+        $subscription = Subscription::find($sub['id']);
+        $this->assertEquals(37, (int) round($subscription->starts_at->diffInDays($subscription->ends_at)));
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/check-in")->assertStatus(422)->assertJsonPath('code', 'plan_not_active');
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 3, 'starts_at' => now()->toIso8601ZuluString()])->assertStatus(409);
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=freeze")->assertJsonPath('data.total', 0);
+
+        // after 2 days the trainee asks to unfreeze: the gym must collect the fee first
+        Carbon::setTestNow(now()->addDays(2));
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk()
+            ->assertJsonPath('message', 'Go to the gym and pay EGP 42 to unfreeze your plan.')
+            ->assertJsonPath('data.status', 'frozen')->assertJsonPath('data.freeze.unfreeze_requested', true);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertStatus(409)->assertJsonPath('code', 'unfreeze_already_requested');
 
         $balance = $this->balance();
         Sanctum::actingAs($this->reception);
-        $request = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=freeze")->assertJsonPath('data.total', 1)
+        $request = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=unfreeze")->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.amount', 42)->json('data.data.0');
-        $this->getJson(self::API . "/owner/requests/{$request['id']}")->assertOk()->assertJsonPath('data.freeze.fee', 42)->assertJsonPath('data.freeze.admin_share', 13);
-        $this->postJson(self::API . "/owner/requests/{$request['id']}/advance")->assertStatus(422);
+        $this->getJson(self::API . "/owner/requests/{$request['id']}")->assertOk()->assertJsonPath('data.freeze.fee', 42)
+            ->assertJsonPath('data.freeze.admin_share', 13)->assertJsonPath('data.freeze.ends_early', true)->assertJsonPath('data.freeze.unused_days', 5);
+
+        // not paid: refused, the plan stays frozen and the trainee can ask again
+        $this->postJson(self::API . "/owner/requests/{$request['id']}/reject", ['reason' => 'Not paid'])->assertOk();
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . "/subscriptions/{$sub['id']}")->assertJsonPath('data.status', 'frozen')->assertJsonPath('data.freeze.unfreeze_requested', false);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk();
+
+        Sanctum::actingAs($this->reception);
+        $request = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=unfreeze")->json('data.data.0');
         $this->postJson(self::API . "/owner/requests/{$request['id']}/confirm")->assertOk()
             ->assertExactJson(['message' => 'EGP 42 received — EGP 13 taken from your package.']);
         $this->postJson(self::API . "/owner/requests/{$request['id']}/confirm")->assertStatus(409);
-        $this->getJson(self::API . "/owner/requests/{$request['id']}")->assertNotFound();
 
-        // GODGY takes 30 % of 42 = 13; the end date moves by 7 days
+        // GODGY takes 30 % of 42 = 13 from the package; the 5 frozen days not used come back off the end date
         $this->assertEquals($balance - 13, $this->balance());
-        $subscription = Subscription::find($sub['id']);
-        $this->assertEquals(37, (int) round($subscription->starts_at->diffInDays($subscription->ends_at)));
-
-        Sanctum::actingAs($this->trainee);
-        $this->getJson(self::API . '/subscriptions')->assertJsonPath('data.0.status', 'frozen');
-        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 3, 'starts_at' => now()->toIso8601ZuluString()])->assertStatus(409);
-
-        // end early after 2 days: the 5 unused days are taken back
-        Carbon::setTestNow(now()->addDays(2));
-        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk()
-            ->assertJsonPath('data.status', 'active')->assertJsonPath('data.freeze_used', true);
+        $this->assertTrue(\App\Models\PlatformTransaction::where('type', 'freeze')->where('amount', 13)->exists());
         $fresh = $subscription->fresh();
         $this->assertEquals(32, (int) round($fresh->starts_at->diffInDays($fresh->ends_at)));
+
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . "/subscriptions/{$sub['id']}")->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.freeze', null)->assertJsonPath('data.freeze_used', true);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 3, 'starts_at' => now()->toIso8601ZuluString()])->assertStatus(409);
+    }
+
+    /**
+     * Step 4 migration: a freeze still waiting for the gym under the old flow starts now (fee owed),
+     * the plan's end date moves, and its `freeze` request leaves the owner's queue.
+     */
+    public function test_migration_starts_freezes_waiting_under_the_old_flow(): void
+    {
+        $gym = $this->approvedGym();
+        Sanctum::actingAs($this->trainee);
+        $booking = $this->book($this->monthlyId)->assertCreated()->json('data');
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 600])->assertOk();
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/bookings/{$booking['id']}/approve-cash")->assertOk();
+
+        $migration = require database_path('migrations/2026_12_20_000003_freeze_fee_owed_and_unfreeze_requests.php');
+        $migration->down();
+
+        $plan   = Subscription::first();
+        $endsAt = $plan->ends_at;
+        $freezeId = \Illuminate\Support\Facades\DB::table('subscription_freezes')->insertGetId([
+            'subscription_id' => $plan->id, 'days' => 5, 'fee' => 30, 'status' => 'pending_payment',
+            'starts_at' => now()->subDay(), 'ends_at' => now()->addDays(4), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        app(\App\Services\GymRequestService::class)->open(\App\Enums\GymRequestTypeEnum::FREEZE, $gym, $this->trainee,
+            \App\Models\SubscriptionFreeze::find($freezeId), 30.0, 'legacy');
+
+        $migration->up();
+
+        $freeze = \App\Models\SubscriptionFreeze::find($freezeId);
+        $this->assertSame('active', $freeze->status->value);
+        $this->assertSame('owed', $freeze->fee_status);
+        $this->assertTrue($freeze->starts_at->gte(now()->subMinute()));
+        $this->assertEquals($endsAt->copy()->addDays(5), $plan->fresh()->ends_at);
+        $this->assertTrue($plan->fresh()->freeze_used);
+        $this->assertSame(0, \App\Models\GymRequest::pending()->where('type', 'freeze')->count());
+        $this->getJson(self::API . "/subscriptions/{$plan->id}")->assertJsonPath('data.status', 'frozen');
+    }
+
+    /**
+     * Step 4: when the frozen days run out with no confirmed unfreeze, the plan waits for the gym
+     * (no check-in, no sale); confirming then just ends the freeze.
+     */
+    public function test_freeze_days_over_wait_for_the_gym(): void
+    {
+        $gym = $this->approvedGym();
+        Sanctum::actingAs($this->trainee);
+        $booking = $this->book($this->monthlyId)->assertCreated()->json('data');
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 600])->assertOk();
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/bookings/{$booking['id']}/approve-cash")->assertOk();
+        $sub = $this->getJson(self::API . '/subscriptions')->json('data.0');
+
+        // fee = ceil(600 / 30 × 0.30 × 3) = 18
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/freeze", ['days' => 3, 'starts_at' => now()->toIso8601ZuluString()])->assertOk();
+        $endsAt = Subscription::find($sub['id'])->ends_at;
+
+        Carbon::setTestNow(now()->addDays(4));
+        // between cron runs the plan already reads as waiting
+        $this->getJson(self::API . "/subscriptions/{$sub['id']}")->assertJsonPath('data.status', 'awaiting_unfreeze');
+        $this->artisan('app:expire-operations')->assertSuccessful();
+        $this->assertSame('awaiting_unfreeze', \App\Models\SubscriptionFreeze::first()->status->value);
+        $this->getJson(self::API . "/subscriptions/{$sub['id']}")->assertJsonPath('data.status', 'awaiting_unfreeze')
+            ->assertJsonPath('data.freeze.fee', 18);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/check-in")->assertStatus(422);
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/sell", ['asking_price' => 300])->assertStatus(409);
+
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/unfreeze")->assertOk()
+            ->assertJsonPath('message', 'Go to the gym and pay EGP 18 to unfreeze your plan.');
+        Sanctum::actingAs($this->reception);
+        $request = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=unfreeze")->json('data.data.0');
+        $this->getJson(self::API . "/owner/requests/{$request['id']}")->assertJsonPath('data.freeze.ends_early', false)
+            ->assertJsonPath('data.freeze.unused_days', 0);
+        $this->postJson(self::API . "/owner/requests/{$request['id']}/confirm")->assertOk();
+
+        $this->assertSame('completed', \App\Models\SubscriptionFreeze::first()->status->value);
+        $this->assertEquals($endsAt, Subscription::find($sub['id'])->ends_at);
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . "/subscriptions/{$sub['id']}")->assertJsonPath('data.status', 'active');
+        $this->postJson(self::API . "/subscriptions/{$sub['id']}/check-in")->assertOk();
     }
 
     /**

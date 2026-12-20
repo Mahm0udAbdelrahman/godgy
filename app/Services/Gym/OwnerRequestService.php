@@ -98,7 +98,9 @@ class OwnerRequestService
 
         return match (true) {
             $request->type === GymRequestTypeEnum::RESALE => throw BusinessException::field('type', __('A sale needs no approval — walk it through its handover steps.')),
-            $request->type === GymRequestTypeEnum::FREEZE => $this->confirmFreeze($item, $user),
+            $request->type === GymRequestTypeEnum::UNFREEZE => $this->confirmUnfreeze($item, $user),
+            // freezes start on their own now; a legacy request has nothing left to confirm
+            $request->type === GymRequestTypeEnum::FREEZE => throw new BusinessException(__('This request was already handled.')),
             $item instanceof GymMembership                => $this->confirmMembership($item, $user),
             $item instanceof Booking                      => $this->confirmBooking($item, $request, $user, $code),
             default                                       => $this->confirmRenewal($item, $user),
@@ -128,8 +130,9 @@ class OwnerRequestService
                 $item->update(['status' => GymMembership::REJECTED, 'handled_at' => now()]);
             } elseif ($item instanceof Subscription) {
                 $item->update(['status' => SubscriptionStatusEnum::CANCELLED]);
-            } elseif ($item instanceof SubscriptionFreeze) {
+            } elseif ($item instanceof SubscriptionFreeze && $request->type === GymRequestTypeEnum::FREEZE) {
                 $item->update(['status' => FreezeStatusEnum::CANCELLED]);
+                // an `unfreeze` refused (fee not paid): the plan stays frozen, the trainee can ask again
             } elseif ($item instanceof SubscriptionSale) {
                 $this->sales->gymReject($item);
             }
@@ -161,7 +164,8 @@ class OwnerRequestService
             $item instanceof Subscription => Notifier::users($request->trainee, 'subscription_rejected',
                 $params + ['plan' => Notifier::label('enums.' . $item->type->value)],
                 ['subject' => $item, 'data' => ['subscription_id' => $item->id]]),
-            $item instanceof SubscriptionFreeze => Notifier::users($request->trainee, 'freeze_rejected', $params,
+            $item instanceof SubscriptionFreeze => Notifier::users($request->trainee,
+                $request->type === GymRequestTypeEnum::UNFREEZE ? 'unfreeze_rejected' : 'freeze_rejected', $params,
                 ['subject' => $item, 'data' => ['subscription_id' => $item->subscription_id]]),
             default => null,
         };
@@ -316,19 +320,28 @@ class OwnerRequestService
         ];
     }
 
+    /**
+     * An `unfreeze` request: the fee to collect, its split, and the plan's end date once confirmed
+     * now (frozen days not used yet come back off it).
+     */
     private function freezeDetails(SubscriptionFreeze $freeze): array
     {
         $sub   = $freeze->subscription;
         $fee   = (int) round((float) $freeze->fee);
         $admin = $this->freezes->adminShare($fee);
         $rate  = $this->freezes->adminShareRate();
+        $early = $freeze->status === FreezeStatusEnum::ACTIVE && $freeze->ends_at->isFuture();
+        $unused = $early ? max(0, $freeze->days - (int) ceil($freeze->starts_at->diffInHours(now()) / 24)) : 0;
 
         return [
             'plan_summary'     => $sub->type->label() . ' · ' . $sub->tier->label(),
+            'frozen_until'     => F::timestamp($freeze->ends_at),
+            'ends_early'       => $early,
+            'unused_days'      => $unused,
             'check_in_days'    => \App\Services\Api\SubscriptionService::checkInDays($sub),
             'days'             => (int) $freeze->days,
             'starts_at'        => F::timestamp($freeze->starts_at),
-            'new_end_date'     => F::date($sub->ends_at?->copy()->addDays($freeze->days)),
+            'new_end_date'     => F::date($sub->ends_at?->copy()->subDays($unused)),
             'fee'              => $fee,
             'gym_share'        => $fee - $admin,
             'admin_share'      => $admin,
@@ -364,9 +377,9 @@ class OwnerRequestService
         ];
     }
 
-    private function confirmFreeze(SubscriptionFreeze $freeze, User $user): string
+    private function confirmUnfreeze(SubscriptionFreeze $freeze, User $user): string
     {
-        $result = $this->freezes->activate($freeze, $user);
+        $result = $this->freezes->confirmUnfreeze($freeze, $user);
 
         return __('EGP :fee received — EGP :share taken from your package.', ['fee' => $result['fee'], 'share' => $result['admin_share']]);
     }
