@@ -98,6 +98,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/subscriptions/{subscription}/freeze-quote', [V1\SubscriptionController::class, 'freezeQuote'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/freeze', [V1\SubscriptionController::class, 'freeze'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/unfreeze', [V1\SubscriptionController::class, 'unfreeze'])->whereNumber('subscription');
+        Route::post('/subscriptions/{subscription}/check-in', [V1\SubscriptionController::class, 'checkIn'])->whereNumber('subscription')->middleware('throttle:10,1');
         Route::post('/subscriptions/{subscription}/renew', [V1\SubscriptionController::class, 'renew'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/sell', [V1\SubscriptionController::class, 'sell'])->whereNumber('subscription');
 

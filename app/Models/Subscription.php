@@ -51,6 +51,11 @@ class Subscription extends Model
         return $this->hasMany(SubscriptionSale::class);
     }
 
+    public function checkIns()
+    {
+        return $this->hasMany(SubscriptionCheckIn::class);
+    }
+
     public function payments()
     {
         return $this->morphMany(CashPayment::class, 'payable');

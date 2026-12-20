@@ -5,11 +5,15 @@ namespace App\Services\Api;
 use App\Enums\GymRequestTypeEnum;
 use App\Enums\SubscriptionStatusEnum;
 use App\Exceptions\BusinessException;
+use App\Http\Resources\V1\SubscriptionResource;
 use App\Models\Subscription;
+use App\Models\SubscriptionCheckIn;
 use App\Models\User;
 use App\Services\GymRequestService;
 use App\Services\GymRules;
 use App\Services\Notifier;
+use App\Support\GymFacts;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,7 +35,58 @@ class SubscriptionService
 
     public static function relations(): array
     {
-        return ['gym', 'plan.service', 'freezes', 'sales'];
+        return ['gym', 'plan.service', 'freezes', 'sales', 'checkIns'];
+    }
+
+    /**
+     * Days the trainee checked in on this plan.
+     */
+    public static function checkInDays(Subscription $subscription): int
+    {
+        return $subscription->relationLoaded('checkIns')
+            ? $subscription->checkIns->count()
+            : $subscription->checkIns()->count();
+    }
+
+    public static function checkedInToday(Subscription $subscription): bool
+    {
+        $today = GymFacts::today();
+
+        return $subscription->relationLoaded('checkIns')
+            ? $subscription->checkIns->contains(fn (SubscriptionCheckIn $c) => $c->check_in_date->toDateString() === $today)
+            : $subscription->checkIns()->whereDate('check_in_date', $today)->exists();
+    }
+
+    /**
+     * "Check in today" on an active plan: once per calendar day (gyms' time zone). Only an
+     * `active` plan — not frozen, expired, waiting for activation or on the market (422
+     * plan_not_active); a second time the same day is a 409 already_checked_in_today, also
+     * under a double tap (the unique key decides).
+     */
+    public function checkIn(User $trainee, Subscription $subscription): void
+    {
+        $this->assertOwner($trainee, $subscription);
+        $subscription->loadMissing(['freezes', 'sales']);
+
+        if (SubscriptionResource::statusOf($subscription) !== 'active') {
+            throw BusinessException::field('subscription', __('You can check in only on an active plan.'))->withReason('plan_not_active');
+        }
+
+        $already = fn () => (new BusinessException(__("You've already checked in today.")))->withReason('already_checked_in_today');
+        if (self::checkedInToday($subscription)) {
+            throw $already();
+        }
+
+        try {
+            SubscriptionCheckIn::create([
+                'subscription_id' => $subscription->id,
+                'trainee_id'      => $trainee->id,
+                'gym_id'          => $subscription->gym_id,
+                'check_in_date'   => GymFacts::today(),
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw $already();
+        }
     }
 
     /**

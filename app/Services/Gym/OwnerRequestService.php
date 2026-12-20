@@ -325,6 +325,7 @@ class OwnerRequestService
 
         return [
             'plan_summary'     => $sub->type->label() . ' · ' . $sub->tier->label(),
+            'check_in_days'    => \App\Services\Api\SubscriptionService::checkInDays($sub),
             'days'             => (int) $freeze->days,
             'starts_at'        => F::timestamp($freeze->starts_at),
             'new_end_date'     => F::date($sub->ends_at?->copy()->addDays($freeze->days)),
@@ -349,6 +350,7 @@ class OwnerRequestService
             'seller_name'      => (string) $sale->seller?->name,
             'plan_summary'     => $sale->subscription->type->label() . ' · ' . $sale->subscription->tier->label(),
             'days_left'        => $sale->subscription->remainingDays(),
+            'check_in_days'    => \App\Services\Api\SubscriptionService::checkInDays($sale->subscription),
             'current_step'     => $step,
             'step_dates'       => array_map(fn ($d) => F::timestamp($d), $this->sales->stepDates($sale)),
             'buyer_confirmed'  => $sale->gym_confirmed_at !== null,

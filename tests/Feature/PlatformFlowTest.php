@@ -342,6 +342,75 @@ class PlatformFlowTest extends TestCase
     }
 
     /**
+     * Client change request 2026-12, step 3: "check in today" on an active plan — once per day
+     * (gyms' time zone, also under a double request), only while active; the owner sees the counter.
+     */
+    public function test_plan_daily_check_in_counter(): void
+    {
+        $gym = $this->approvedGym();
+
+        Sanctum::actingAs($this->trainee);
+        $booking = $this->book($this->monthlyId)->assertCreated()->json('data');
+        $plan = $this->getJson(self::API . '/subscriptions')->assertJsonPath('data.0.check_in_days', 0)
+            ->assertJsonPath('data.0.checked_in_today', false)->json('data.0');
+
+        // waiting for activation
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertStatus(422)
+            ->assertJsonPath('code', 'plan_not_active')->assertJsonValidationErrors('subscription');
+
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 600])->assertOk();
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/bookings/{$booking['id']}/approve-cash")->assertOk();
+
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertOk()
+            ->assertJsonPath('data.check_in_days', 1)->assertJsonPath('data.checked_in_today', true);
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertStatus(409)
+            ->assertJsonPath('code', 'already_checked_in_today');
+        // a race past the first check still meets the unique key
+        $this->expectsDatabaseUniqueKey($plan['id']);
+
+        // the next day (gyms' time zone) counts again; the day after midnight UTC+2 is a new day
+        Carbon::setTestNow(Carbon::parse('2026-11-21 22:30:00', 'UTC'));   // 00:30 on the 22nd in Cairo
+        $this->getJson(self::API . "/subscriptions/{$plan['id']}")->assertJsonPath('data.checked_in_today', false);
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertOk()->assertJsonPath('data.check_in_days', 2);
+
+        // someone else's plan is not found
+        Sanctum::actingAs(User::create(['name' => 'Other', 'email' => 'x@test.test', 'phone' => '+201000000099', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]));
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertNotFound();
+
+        // the owner sees it at reception (read-only)
+        Sanctum::actingAs($this->trainee);
+        $visit = $this->book($this->dayPassId, '2026-11-22', 'peak')->assertCreated()->json('data');
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $visit['code']])
+            ->assertOk()->assertJsonPath('data.plan_check_in_days', 2);
+
+        // a frozen plan can't check in
+        \App\Models\SubscriptionFreeze::create([
+            'subscription_id' => $plan['id'], 'days' => 7, 'starts_at' => now()->subHour(), 'ends_at' => now()->addDays(7),
+            'fee' => 42, 'status' => \App\Enums\FreezeStatusEnum::ACTIVE,
+        ]);
+        Carbon::setTestNow(now()->addDay());
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/subscriptions/{$plan['id']}/check-in")->assertStatus(422)->assertJsonPath('code', 'plan_not_active');
+    }
+
+    private function expectsDatabaseUniqueKey(int $subscriptionId): void
+    {
+        $sub = Subscription::find($subscriptionId);
+        try {
+            \App\Models\SubscriptionCheckIn::create([
+                'subscription_id' => $sub->id, 'trainee_id' => $sub->trainee_id, 'gym_id' => $sub->gym_id,
+                'check_in_date'   => \App\Support\GymFacts::today(),
+            ]);
+            $this->fail('A second check-in on the same day was stored.');
+        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+            $this->assertSame(1, \App\Models\SubscriptionCheckIn::where('subscription_id', $sub->id)->count());
+        }
+    }
+
+    /**
      * Client change request 2026-12, step 2: a plan is bought on any day, in any of its windows
      * (no today/tomorrow, window-ended or capacity rule), and waits for reception; a visit keeps
      * today/tomorrow, and reception checks the date only.

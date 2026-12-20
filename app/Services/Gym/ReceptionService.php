@@ -105,6 +105,8 @@ class ReceptionService
             'trainee_since'   => F::date($trainee?->created_at),
             'trainee_visits'  => $trainee ? CheckIn::where('trainee_id', $trainee->id)->count() : 0,
             'trainee_rating'  => $this->traineeRating($trainee),
+            // days the trainee checked in on their running plan at this gym (null: no plan here)
+            'plan_check_in_days' => $this->planCheckInDays($trainee, $gym),
             'service_name'    => $booking->gymOffer?->title ?? (string) $booking->gymService?->displayName(),
             'date'            => F::date($booking->booking_date),
             'window'          => $booking->tier?->value,
@@ -124,6 +126,18 @@ class ReceptionService
             'commission'      => $commission,
             'balance_after'   => (int) round((float) $this->wallet->walletOf($gym->owner)->balance - $commission),
         ];
+    }
+
+    private function planCheckInDays(?User $trainee, Gym $gym): ?int
+    {
+        if (! $trainee) {
+            return null;
+        }
+        $plan = \App\Models\Subscription::where('trainee_id', $trainee->id)->where('gym_id', $gym->id)
+            ->where('status', \App\Enums\SubscriptionStatusEnum::ACTIVE)->where('ends_at', '>', now())
+            ->latest('id')->first();
+
+        return $plan ? \App\Services\Api\SubscriptionService::checkInDays($plan) : null;
     }
 
     /**

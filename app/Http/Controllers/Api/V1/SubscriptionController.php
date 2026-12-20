@@ -62,6 +62,14 @@ class SubscriptionController extends Controller
         return $this->data($this->resource($plan), $message);
     }
 
+    public function checkIn(Request $request, int $subscription)
+    {
+        $plan = $this->owned($request, $subscription);
+        $this->subscriptions->checkIn($request->user(), $plan);
+
+        return $this->data($this->resource($plan), __("Checked in — have a great workout!"));
+    }
+
     public function renew(Request $request, int $subscription)
     {
         $plan = $this->owned($request, $subscription);
