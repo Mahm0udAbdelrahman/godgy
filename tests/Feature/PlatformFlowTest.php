@@ -178,6 +178,9 @@ class PlatformFlowTest extends TestCase
             ->assertOk()->assertJsonPath('data.0.spots_left', 2);
         $this->getJson(self::API . '/gyms?equipment[]=pool&sort=rating')->assertOk()->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.from_price', 60)->assertJsonCount(1, 'data.data.0.photos');
+        // the slider's bounds come from the server: the price range of what the other filters keep
+        $this->getJson(self::API . '/gyms?equipment[]=pool&max_price=10&per_page=1')->assertOk()->assertJsonPath('data.total', 0)
+            ->assertJsonPath('data.stats.min_price', 60)->assertJsonPath('data.stats.max_price', 60);
 
         Sanctum::actingAs($this->owner);
         $this->getJson(self::API . '/owner/wallet')->assertJsonPath('data.balance', 1050)->assertJsonPath('data.package_total', 1050);

@@ -33,7 +33,9 @@ class GymController extends Controller
     {
         $request->attributes->set('favourite_gym_ids', $this->engagement->favouriteIds($request->user(), 'gym'));
 
-        return $this->paginated($this->search->search($request->validated(), $this->perPage()), GymResource::class);
+        // stats: the price range of what the other filters keep — the filter sheet's slider bounds
+        return $this->paginated($this->search->search($request->validated(), $this->perPage()), GymResource::class,
+            $this->search->priceRange($request->validated()));
     }
 
     public function show(Request $request, int $gym)
