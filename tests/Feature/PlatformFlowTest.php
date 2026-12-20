@@ -623,6 +623,46 @@ class PlatformFlowTest extends TestCase
     }
 
     /**
+     * Client change request 2026-12, step 7: Renew only in the plan's last renewal_window_days
+     * (0 ≤ days left ≤ 3 by default); never after it expired (book again from the gym page).
+     */
+    public function test_renewal_only_in_the_last_days(): void
+    {
+        $this->approvedGym();
+        Carbon::setTestNow(Carbon::parse('2026-12-20 10:00:00', 'UTC'));   // 12:00 Cairo
+        $plan = $this->planToSell(10);
+        Sanctum::actingAs($this->trainee);
+
+        $this->getJson(self::API . '/app-configs')->assertJsonPath('data.renewal_window_days', 3);
+        // 10 days left: no Renew, and the API refuses
+        $this->getJson(self::API . "/subscriptions/{$plan->id}")->assertJsonPath('data.can_renew', false)
+            ->assertJsonPath('data.renew_opens_on', '2026-12-27');
+        $this->postJson(self::API . "/subscriptions/{$plan->id}/renew")->assertStatus(422)
+            ->assertJsonPath('code', 'renewal_window_closed')->assertJsonPath('message', 'You can renew in the last 3 days of your plan.');
+
+        // 3 days left: Renew
+        Carbon::setTestNow(now()->addDays(7));
+        $this->getJson(self::API . "/subscriptions/{$plan->id}")->assertJsonPath('data.can_renew', true);
+        $this->postJson(self::API . "/subscriptions/{$plan->id}/renew")->assertOk();
+        $this->postJson(self::API . "/subscriptions/{$plan->id}/renew")->assertStatus(409);
+
+        // the last day still counts (0 days left)
+        $other = $this->planToSell(0);
+        $other->update(['ends_at' => now()->addHours(5)]);
+        $this->getJson(self::API . "/subscriptions/{$other->id}")->assertJsonPath('data.can_renew', true);
+
+        // expired: no renew
+        Carbon::setTestNow(now()->addDay());
+        $this->getJson(self::API . "/subscriptions/{$other->id}")->assertJsonPath('data.can_renew', false);
+        $this->postJson(self::API . "/subscriptions/{$other->id}/renew")->assertStatus(422);
+
+        // the admin widens the window
+        app(\App\Services\SettingService::class)->set(['renewal_window_days' => 15]);
+        $third = $this->planToSell(10);
+        $this->getJson(self::API . "/subscriptions/{$third->id}")->assertJsonPath('data.can_renew', true);
+    }
+
+    /**
      * Client change request 2026-12, step 6: the resale is activated at the gym like a booking. The
      * fees come from the dashboard; GODGY's cut is its own rate, from the gym's package only.
      */

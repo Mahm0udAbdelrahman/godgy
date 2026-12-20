@@ -101,6 +101,12 @@ class SubscriptionService
         if (! in_array($subscription->status, [SubscriptionStatusEnum::ACTIVE, SubscriptionStatusEnum::EXPIRED], true) || ! $plan || ! $plan->isAvailable()) {
             throw new BusinessException(__("This plan can't be renewed."));
         }
+        // only in the plan's last days; an expired plan is booked again from the gym page
+        if (! $this->inRenewalWindow($subscription->loadMissing('freezes'))) {
+            $days = $this->renewalWindowDays();
+            throw BusinessException::field('subscription', __('You can renew in the last :days days of your plan.', ['days' => $days]))
+                ->withReason('renewal_window_closed');
+        }
         if ($subscription->sales()->whereIn('status', [\App\Enums\SubscriptionSaleStatusEnum::LISTED, \App\Enums\SubscriptionSaleStatusEnum::RESERVED, \App\Enums\SubscriptionSaleStatusEnum::PAID])->exists()) {
             throw new BusinessException(__('A plan on the market cannot be renewed.'));
         }
@@ -139,6 +145,46 @@ class SubscriptionService
 
             return $subscription->fresh();
         });
+    }
+
+    /** Renew shows only in a plan's last N days (admin `renewal_window_days`, default 3). */
+    public function renewalWindowDays(): int
+    {
+        return max(0, (int) app(\App\Services\SettingService::class)->get('renewal_window_days'));
+    }
+
+    /**
+     * Gym calendar days from today to the plan's end (0 = it ends today), or null when it has no
+     * end date or has ended.
+     */
+    public static function daysToEnd(Subscription $subscription): ?int
+    {
+        if (! $subscription->ends_at || $subscription->ends_at->isPast()) {
+            return null;
+        }
+        $today = \App\Support\GymFacts::now()->startOfDay();
+        $end   = $subscription->ends_at->copy()->setTimezone(\App\Support\GymFacts::tz())->startOfDay();
+
+        return (int) $today->diffInDays($end, false);
+    }
+
+    /**
+     * 0 ≤ days to the end ≤ the window, on a running plan (not frozen, not waiting for its
+     * unfreeze, not on the market, not expired).
+     */
+    public function inRenewalWindow(Subscription $subscription): bool
+    {
+        $days = self::daysToEnd($subscription);
+
+        return $days !== null && $days >= 0 && $days <= $this->renewalWindowDays()
+            && \App\Http\Resources\V1\SubscriptionResource::statusOf($subscription) === 'active';
+    }
+
+    /** The first day Renew shows (gym calendar), or null without an end date. */
+    public function renewalOpensOn(Subscription $subscription): ?\Carbon\CarbonInterface
+    {
+        return $subscription->ends_at?->copy()->setTimezone(\App\Support\GymFacts::tz())->startOfDay()
+            ->subDays($this->renewalWindowDays());
     }
 
     public function assertOwner(User $trainee, Subscription $subscription): void

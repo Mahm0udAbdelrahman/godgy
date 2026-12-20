@@ -85,6 +85,13 @@
                             <span class="g-unit"><input id="{{ $key }}" name="{{ $key }}" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="{{ old($key, $pct($values[$key])) }}"><span>%</span></span>
                         </div>
                     @endforeach
+                    <div class="g-setting">
+                        <div class="g-setting__text">
+                            <label class="g-setting__name" for="renewal_window_days">{{ __('Renewal window') }}</label>
+                            <div class="g-setting__note">{{ __("Renew shows only in the plan's last days") }}</div>
+                        </div>
+                        <span class="g-unit"><input id="renewal_window_days" name="renewal_window_days" type="number" inputmode="numeric" min="0" max="30" step="1" value="{{ old('renewal_window_days', $values['renewal_window_days']) }}"><span>{{ __('days') }}</span></span>
+                    </div>
                 </section>
             </div>
 

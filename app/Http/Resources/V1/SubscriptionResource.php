@@ -87,7 +87,9 @@ class SubscriptionResource extends JsonResource
             'checked_in_today' => SubscriptionService::checkedInToday($this->resource),
             'can_freeze'     => $gym ? $rules->featureEnabled($gym, 'freeze') : false,
             'can_sell'       => $gym ? $rules->featureEnabled($gym, 'sale') : false,
-            'can_renew'      => (bool) $planOk && $status !== 'listed_for_sale' && $status !== 'pending_activation',
+            // only in the plan's last renewal_window_days (0 ≤ days left ≤ N) and while it runs
+            'can_renew'      => (bool) $planOk && app(SubscriptionService::class)->inRenewalWindow($this->resource),
+            'renew_opens_on' => F::date(app(SubscriptionService::class)->renewalOpensOn($this->resource)),
             'freeze'         => $current ? [
                 'days'               => (int) $current->days,
                 'starts_at'          => F::timestamp($current->starts_at),

@@ -37,6 +37,8 @@ class SettingService
         'sale_buyer_fee_rate'         => [5, 'decimal', 'sale'],
         'sale_platform_rate'          => [5, 'decimal', 'sale'],
         'resale_min_accept_percent'   => [90, 'decimal', 'sale'],
+        // subscriptions: Renew shows only in the plan's last N days (0 ≤ days left ≤ N)
+        'renewal_window_days'         => [3, 'int', 'subscription'],
         // negotiation
         'negotiation_max_attempts'    => [3, 'int', 'negotiation'],
         // admin feature switches (apply to all gyms, on top of each gym switch)

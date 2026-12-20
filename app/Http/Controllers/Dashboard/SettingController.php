@@ -91,6 +91,7 @@ class SettingController extends Controller implements HasMiddleware
             'sale_seller_fee_rate'      => 'required|numeric|between:0,100',
             'sale_buyer_fee_rate'       => 'required|numeric|between:0,100',
             'sale_platform_rate'        => 'required|numeric|between:0,100',
+            'renewal_window_days'       => 'sometimes|required|integer|min:0|max:30',
             'low_balance_threshold'     => 'required|numeric|min:0',
             'low_balance_repeat_hours'  => 'required|integer|min:1|max:168',
             'owner_signup_credit'       => 'sometimes|required|numeric|min:0',
@@ -134,7 +135,7 @@ class SettingController extends Controller implements HasMiddleware
                 }
             }
 
-            $keys = ['freeze_fee_rate', 'freeze_platform_share', 'sale_seller_fee_rate', 'sale_buyer_fee_rate', 'sale_platform_rate',
+            $keys = ['freeze_fee_rate', 'freeze_platform_share', 'sale_seller_fee_rate', 'sale_buyer_fee_rate', 'sale_platform_rate', 'renewal_window_days',
                      'low_balance_threshold', 'low_balance_repeat_hours', 'owner_signup_credit', 'marketing_fee', 'offer_publishing_fee',
                      'offer_day_rate_1', 'offer_day_rate_2', 'offer_day_rate_3',
                      'marketing_ad_day_rate_1', 'marketing_ad_day_rate_2', 'marketing_ad_day_rate_3'];

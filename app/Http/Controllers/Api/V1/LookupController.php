@@ -50,6 +50,7 @@ class LookupController extends Controller
             'resale_seller_fee_rate' => round((float) $settings->get('sale_seller_fee_rate') / 100, 4),
             'resale_platform_rate'  => round((float) $settings->get('sale_platform_rate') / 100, 4),
             'negotiation_attempts'  => (int) $settings->get('negotiation_max_attempts'),
+            'renewal_window_days'   => (int) $settings->get('renewal_window_days'),
             'offer_publish_fee'     => (int) round((float) $settings->get('offer_publishing_fee')),
             'offer_day_rates'       => (object) $settings->offerDayRates(),
             'marketing_ad_fee'      => (int) round($settings->adFee()),

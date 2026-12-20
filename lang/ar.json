@@ -917,5 +917,9 @@
     "Seller paid EGP :amount — sale closed.": "البائع استلم :amount ج.م — البيع اتقفل.",
     "The seller accepted EGP :price. Go to the gym and pay EGP :total to take the plan.": "البائع وافق على :price ج.م. روح الجيم وادفع :total ج.م عشان الاشتراك يتنقل لك.",
     "Resale · platform fee": "إعادة البيع · عمولة المنصة",
-    "Taken from the gym’s package on each sale": "بتتخصم من باقة الجيم في كل عملية بيع"
+    "Taken from the gym’s package on each sale": "بتتخصم من باقة الجيم في كل عملية بيع",
+    "You can renew in the last :days days of your plan.": "تقدر تجدد في آخر :days أيام من اشتراكك.",
+    "Renewal window": "فترة التجديد",
+    "Renew shows only in the plan's last days": "زرار التجديد بيظهر بس في آخر أيام الاشتراك",
+    "days": "يوم"
 }
