@@ -8,6 +8,7 @@ use App\Enums\UserTypeEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Models\City;
 use App\Models\Gym;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\Gym\CatalogService;
 use App\Services\WalletService;
@@ -63,13 +64,18 @@ class DemoSeeder extends Seeder
             ['window' => 'peak', 'from' => '17:00', 'to' => '23:59', 'price' => $peak],
         ];
 
+        // plans add the any-time window, priced above the others
+        $planWindows = fn (int $peak, int $mid, int $off, int $any) => [...$windows($peak, $mid, $off),
+            ['window' => 'any_time', 'from' => '06:00', 'to' => '23:59', 'price' => $any]];
+        $template = fn (string $en, string $category) => Service::where('name_en', $en)->where('category', $category)->value('key');
+
         if (! $gym->services()->exists()) {
             $catalog = app(CatalogService::class);
-            $catalog->saveService($gym, ['name' => 'Day pass', 'kind' => 'day_pass', 'daily_capacity' => 40, 'is_negotiable' => true, 'minimum_accepted_price' => 50, 'windows' => $windows(100, 80, 60)]);
-            $catalog->saveService($gym, ['name' => 'Sauna', 'kind' => 'add_on', 'daily_capacity' => 10, 'windows' => $windows(150, 120, 100)]);
-            $catalog->saveService($gym, ['name' => 'Personal trainer', 'kind' => 'personal_trainer', 'daily_capacity' => 5, 'windows' => $windows(300, 250, 200)]);
-            $catalog->saveService($gym, ['name' => 'Monthly plan', 'kind' => 'monthly', 'daily_capacity' => 100, 'is_negotiable' => true, 'minimum_accepted_price' => 550, 'windows' => $windows(900, 750, 600)]);
-            $catalog->saveService($gym, ['name' => 'Quarterly plan', 'kind' => 'quarterly', 'daily_capacity' => 100, 'windows' => $windows(2400, 2000, 1600)]);
+            $catalog->saveService($gym, ['template' => $template('Day pass', 'visit'), 'daily_capacity' => 40, 'negotiation_enabled' => true, 'min_accepted_price' => 50, 'windows' => $windows(100, 80, 60)]);
+            $catalog->saveService($gym, ['template' => $template('Sauna', 'visit'), 'daily_capacity' => 10, 'windows' => $windows(150, 120, 100)]);
+            $catalog->saveService($gym, ['template' => $template('Personal trainer', 'visit'), 'daily_capacity' => 5, 'windows' => $windows(300, 250, 200)]);
+            $catalog->saveService($gym, ['template' => $template('Monthly subscription', 'subscription'), 'kind' => 'monthly', 'daily_capacity' => 100, 'negotiation_enabled' => true, 'min_accepted_price' => 550, 'windows' => $planWindows(900, 750, 600, 1100)]);
+            $catalog->saveService($gym, ['template' => $template('Monthly subscription', 'subscription'), 'kind' => 'quarterly', 'daily_capacity' => 100, 'windows' => $planWindows(2400, 2000, 1600, 2900)]);
         }
 
         $wallets = app(WalletService::class);

@@ -555,28 +555,29 @@ class GodgyDemoSeeder extends Seeder
         $membership = GymMembership::create(['gym_id' => $iron->id, 'trainee_id' => $this->u['youssef']->id, 'status' => 'pending']);
         $requests->open(GymRequestTypeEnum::MEMBERSHIP, $iron, $this->u['youssef'], $membership, 0, __('Membership request'));
 
-        // Freeze: Omar wants 7 days off his monthly plan (fee 30 % of 7 days)
+        // Unfreeze: Omar froze his monthly plan 7 days, 3 days ago (fee 30 % of 7 days, owed), and
+        // now asks to unfreeze — reception collects the fee in cash and confirms
         $omarsPlan = $this->plan($this->u['omar'], 'iron', 'monthly', 'off_peak', $this->price('iron', 'monthly', 'off_peak'), 9);
         $fee       = (int) ceil($omarsPlan->price / $omarsPlan->duration_days * 0.30 * 7);
         $freeze    = SubscriptionFreeze::create([
-            'subscription_id' => $omarsPlan->id, 'days' => 7, 'fee' => $fee,
-            'starts_at' => $this->now->copy()->addDay()->startOfDay()->utc(), 'ends_at' => $this->now->copy()->addDays(8)->startOfDay()->utc(),
-            'status' => 'pending_payment',
+            'subscription_id' => $omarsPlan->id, 'days' => 7, 'fee' => $fee, 'fee_status' => SubscriptionFreeze::FEE_OWED,
+            'starts_at' => $this->now->copy()->subDays(3)->startOfDay()->utc(), 'ends_at' => $this->now->copy()->addDays(4)->startOfDay()->utc(),
+            'status' => 'active',
         ]);
-        $requests->open(GymRequestTypeEnum::FREEZE, $iron, $this->u['omar'], $freeze, $fee, '7-day freeze · Monthly');
+        $omarsPlan->update(['freeze_used' => true, 'ends_at' => $omarsPlan->ends_at->copy()->addDays(7)]);
+        $requests->open(GymRequestTypeEnum::UNFREEZE, $iron, $this->u['omar'], $freeze, $fee, 'Unfreeze · Monthly · 7-day freeze');
 
         // Monthly plan: Sara asks for a Peak monthly plan, paid in cash at the gym
         $sarasPlan = $this->plan($this->u['sara'], 'iron', 'monthly', 'peak', $this->price('iron', 'monthly', 'peak'), 0, 'pending_payment');
         $requests->open(GymRequestTypeEnum::SUBSCRIPTION, $iron, $this->u['sara'], $sarasPlan, (float) $sarasPlan->price, 'Monthly plan · Peak');
 
-        // Resale: Youssef buys a plan another trainee sells at Iron House (the 4-step handover starts)
-        $sale = SubscriptionSale::where('gym_id', $iron->id)->where('status', 'listed')->where('seller_id', '!=', $this->u['ahmed']->id)->first();
-        $sale->update(['buyer_id' => $this->u['youssef']->id, 'agreed_price' => $sale->app_price,
-            'seller_fee' => round($sale->app_price * 0.03), 'buyer_fee' => round($sale->app_price * 0.05), 'status' => 'reserved']);
-        $requests->open(GymRequestTypeEnum::RESALE, $iron, $this->u['youssef'], $sale, $sale->app_price + round($sale->app_price * 0.05),
-            "Buys {$sale->seller->name}'s {$sale->subscription->type->label()}");
+        // Resale: Youssef buys a plan another trainee sells at Iron House — his activation booking waits
+        // for reception like any booking (code at the desk, cash, his approval)
+        $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->where('gym_id', $iron->id)->where('status', 'listed')
+            ->where('seller_id', '!=', $this->u['ahmed']->id)->first();
+        app(\App\Services\SubscriptionSaleService::class)->reserve($sale, $this->u['youssef'], (int) round((float) $sale->app_price));
 
-        GymRequest::where('gym_id', $iron->id)->whereIn('type', ['membership', 'freeze', 'subscription', 'resale'])
+        GymRequest::where('gym_id', $iron->id)->whereIn('type', ['membership', 'unfreeze', 'subscription', 'resale'])
             ->get()->each(fn ($r, $i) => $r->forceFill(['created_at' => $this->now->copy()->subMinutes(25 + $i * 40)])->save());
     }
 

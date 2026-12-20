@@ -8,8 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 class SubscriptionSale extends Model
 {
     protected $fillable = [
-        'subscription_id', 'seller_id', 'buyer_id', 'gym_id', 'negotiation_offer_id', 'remaining_days',
-        'app_price', 'min_accepted_price', 'agreed_price', 'seller_fee_rate', 'buyer_fee_rate', 'seller_fee', 'buyer_fee',
+        'subscription_id', 'seller_id', 'buyer_id', 'gym_id', 'negotiation_offer_id', 'booking_id', 'remaining_days',
+        'app_price', 'min_accepted_price', 'agreed_price', 'seller_fee_rate', 'buyer_fee_rate', 'platform_fee_rate',
+        'seller_fee', 'buyer_fee', 'platform_fee',
         'visit_code', 'visit_used_at', 'gym_confirmed_at', 'buyer_confirmed_at', 'seller_confirmed_at', 'status',
         'seller_paid_at', 'transferred_at',
     ];
@@ -21,6 +22,8 @@ class SubscriptionSale extends Model
         'agreed_price' => 'decimal:2',
         'seller_fee_rate' => 'decimal:2',
         'buyer_fee_rate' => 'decimal:2',
+        'platform_fee_rate' => 'decimal:2',
+        'platform_fee' => 'decimal:2',
         'seller_fee' => 'decimal:2',
         'buyer_fee' => 'decimal:2',
         'visit_used_at' => 'datetime',
@@ -54,6 +57,18 @@ class SubscriptionSale extends Model
     public function gym()
     {
         return $this->belongsTo(Gym::class);
+    }
+
+    /** The buyer's activation booking (code / QR at reception) — null for a sale on the old handover steps. */
+    public function booking()
+    {
+        return $this->belongsTo(Booking::class);
+    }
+
+    /** Activated at the gym like a booking (reserved after 2026-12-20), not walked through the 4 steps. */
+    public function isBookingStyle(): bool
+    {
+        return $this->booking_id !== null;
     }
 
     /** Amount the buyer pays in cash: agreed price + buyer fee. */

@@ -34,7 +34,7 @@ class GymReviewResource extends JsonResource
             'author_name' => $this->forOwner ? $name : $short,
             'stars'       => max(0, min(5, (int) $this->stars)),
             'tags'        => array_values($this->tags ?? []),
-            'comment'     => $this->comment,
+            'comment'     => \App\Services\RatingService::comment($this->comment),
             'created_at'  => F::timestamp($this->created_at),
         ];
 

@@ -19,7 +19,8 @@ class NegotiationRequest extends FormRequest
             'gym_id'        => ['required', 'integer'],
             'service_id'    => ['required', 'integer'],
             'window'        => ['required', Rule::in(PriceTierEnum::values())],
-            'date'          => ['required', 'date_format:Y-m-d'],
+            // a visit's day (today or tomorrow); a plan is bought on any day and ignores it
+            'date'          => ['nullable', 'date_format:Y-m-d'],
             'offered_price' => ['required', 'integer'],
         ];
     }

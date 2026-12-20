@@ -18,7 +18,8 @@ class BookingRequest extends FormRequest
         return [
             'gym_id'     => ['required', 'integer'],
             'service_id' => ['required', 'integer'],
-            'date'       => ['required', 'date_format:Y-m-d'],
+            // a visit's day (today or tomorrow); a plan is bought on any day and ignores it
+            'date'       => ['nullable', 'date_format:Y-m-d'],
             'window'     => ['required', Rule::in(PriceTierEnum::values())],
             'offer_id'   => ['nullable', 'integer'],
         ];

@@ -57,9 +57,10 @@ class NotificationReminders extends Command
         $now   = GymFacts::now();
         $today = $now->toDateString();
 
-        // 60 min before the booked window starts
+        // 60 min before the booked window starts (visits; a plan has its own activation reminder)
         Booking::with(['gym', 'trainee', 'gymService.service', 'gymOffer'])
             ->where('status', BookingStatusEnum::BOOKED)
+            ->whereNull('subscription_id')->whereNull('subscription_sale_id')
             ->whereDate('booking_date', $today)
             ->whereBetween('window_starts_at', [$now->format('H:i:s'), $now->copy()->addMinutes(60)->format('H:i:s')])
             ->each(fn (Booking $b) => Notifier::users($b->trainee, 'booking_reminder', [
@@ -208,10 +209,11 @@ class NotificationReminders extends Command
 
         $tomorrow = $now->copy()->addDay();
         SubscriptionFreeze::with(['subscription.trainee', 'subscription.gym'])
-            ->where('status', FreezeStatusEnum::ACTIVE)
+            ->where('status', FreezeStatusEnum::ACTIVE)->where('fee_status', SubscriptionFreeze::FEE_OWED)
             ->whereBetween('ends_at', [$tomorrow->copy()->startOfDay()->utc(), $tomorrow->copy()->endOfDay()->utc()])
             ->each(fn (SubscriptionFreeze $f) => Notifier::users($f->subscription->trainee, 'freeze_ending', [
                 'from' => Notifier::date($f->ends_at),
+                'fee'  => (int) round((float) $f->fee),
             ], ['subject' => $f, 'collapse' => 'subscription-' . $f->subscription_id, 'data' => ['subscription_id' => $f->subscription_id]]));
 
         // ads whose last day is today

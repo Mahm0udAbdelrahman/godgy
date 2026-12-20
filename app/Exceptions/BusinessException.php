@@ -13,6 +13,16 @@ class BusinessException extends Exception
 {
     public ?string $field = null;
 
+    /** A stable reason the app can switch on (`already_checked_in_today`…), sent as `code`. */
+    public ?string $reason = null;
+
+    public function withReason(string $reason): self
+    {
+        $this->reason = $reason;
+
+        return $this;
+    }
+
     public function __construct(string $message, public int $status = 409)
     {
         parent::__construct($message, $status);
@@ -48,6 +58,9 @@ class BusinessException extends Exception
     {
         if ($request->expectsJson() || $request->is('api/*')) {
             $body = ['message' => $this->getMessage()];
+            if ($this->reason !== null) {
+                $body['code'] = $this->reason;
+            }
             if ($this->status === 422) {
                 $body['errors'] = [$this->field ?? 'general' => [$this->getMessage()]];
             }

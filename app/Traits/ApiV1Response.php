@@ -31,7 +31,11 @@ trait ApiV1Response
     /**
      * @param class-string<\Illuminate\Http\Resources\Json\JsonResource>|callable $resource
      */
-    protected function paginated(LengthAwarePaginator $paginator, string|callable $resource): JsonResponse
+    /**
+     * @param array<string, int> $stats extra figures for the list (e.g. the price range the filter
+     *                                  sheet's slider spans), sent as `stats`
+     */
+    protected function paginated(LengthAwarePaginator $paginator, string|callable $resource, array $stats = []): JsonResponse
     {
         $items = is_string($resource)
             ? $resource::collection($paginator->getCollection())->resolve()
@@ -43,7 +47,7 @@ trait ApiV1Response
             'last_page'    => $paginator->lastPage(),
             'per_page'     => $paginator->perPage(),
             'total'        => $paginator->total(),
-        ]]);
+        ] + ($stats ? ['stats' => $stats] : [])]);
     }
 
     /**

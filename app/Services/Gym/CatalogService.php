@@ -5,6 +5,8 @@ namespace App\Services\Gym;
 use App\Enums\BookingStatusEnum;
 use App\Enums\NegotiationStatusEnum;
 use App\Enums\PlatformTransactionTypeEnum;
+use App\Enums\PriceTierEnum;
+use App\Enums\ServiceCategoryEnum;
 use App\Enums\ServiceKindEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Exceptions\BusinessException;
@@ -39,14 +41,23 @@ class CatalogService
 
     public function __construct(private SettingService $settings, private WalletService $wallet) {}
 
+    /**
+     * Adds or edits a gym service. The service is always an admin catalog row (`template` key,
+     * fixed once created) — a gym can't name its own; one gym offers a row once per kind.
+     */
     public function saveService(Gym $gym, array $data, ?GymService $gymService = null): GymService
     {
-        $kind    = ServiceKindEnum::from($data['kind'] ?? $gymService->kind->value);
-        $catalog = ($gymService && $gymService->kind === $kind ? $gymService->service : null)
-            ?? Service::where('kind', $kind)->where('is_visible', true)->orderBy('sort')->first()
-            ?? Service::where('is_visible', true)->orderBy('sort')->first();
+        $catalog = $gymService?->service
+            ?? Service::where('key', (string) ($data['template'] ?? ''))->where('is_visible', true)->first();
         if (! $catalog) {
-            throw BusinessException::field('kind', __('This service type is not available.'));
+            throw BusinessException::field('template', __('Pick a service from the list.'));
+        }
+        $kind = ServiceKindEnum::from($data['kind'] ?? $gymService?->kind->value ?? $catalog->kind->value);
+
+        $taken = $gym->services()->where('service_id', $catalog->id)->where('kind', $kind->value)
+            ->when($gymService, fn ($q) => $q->whereKeyNot($gymService->id))->exists();
+        if ($taken) {
+            throw BusinessException::field('template', __('This service is already at your gym.'));
         }
 
         return DB::transaction(function () use ($gym, $data, $gymService, $kind, $catalog) {
@@ -54,7 +65,7 @@ class CatalogService
             $attributes = [
                 'service_id'          => $catalog->id,
                 'kind'                => $kind,
-                'name'                => trim($data['name'] ?? $gymService?->name),
+                'name'                => null,   // the catalog names it, in the reader's language
                 'duration_days'       => $kind->isSubscription() ? ($data['duration_days'] ?? $kind->defaultDurationDays()) : 1,
                 'max_attendance'      => $data['daily_capacity'] ?? $gymService?->max_attendance,
                 'negotiation_enabled' => $negotiation,
@@ -136,8 +147,11 @@ class CatalogService
     {
         return [
             'id'                  => $service->id,
+            'template'            => $service->service?->key,
+            'category'            => ServiceCategoryEnum::forKind($service->kind)->value,
             'name'                => $service->displayName(),
             'kind'                => $service->kind->value,
+            'window_kinds'        => PriceTierEnum::valuesFor($service->kind),
             'duration_days'       => $service->isSubscription() ? $service->duration_days : null,
             'windows'             => GymFacts::windows($service),
             'daily_capacity'      => (int) $service->max_attendance,
@@ -155,14 +169,23 @@ class CatalogService
      */
     public function templates(): array
     {
-        return Service::where('is_visible', true)->orderBy('sort')->get()->map(fn (Service $s) => [
-            'key'         => $s->key,
-            'name'        => $s->translated('name'),
-            'description' => (string) $s->translated('description'),
-            'kind'        => $s->kind->value,
-            'icon'        => $s->icon,
-            'windows'     => [],   // the app fills the suggested tiers itself
-        ])->values()->all();
+        return Service::where('is_visible', true)->orderBy('category')->orderBy('sort')->get()->map(function (Service $s) {
+            $category = $s->category ?? ServiceCategoryEnum::forKind($s->kind);
+            // a subscription row is offered as a monthly or a quarterly plan; a visit row keeps its kind
+            $kinds = $category === ServiceCategoryEnum::SUBSCRIPTION ? $category->kinds() : [$s->kind->value];
+
+            return [
+                'key'          => $s->key,
+                'name'         => $s->translated('name'),
+                'description'  => (string) $s->translated('description'),
+                'category'     => $category->value,
+                'kind'         => in_array($s->kind->value, $kinds, true) ? $s->kind->value : $kinds[0],
+                'kinds'        => $kinds,
+                'window_kinds' => PriceTierEnum::valuesFor(ServiceKindEnum::from($kinds[0])),
+                'icon'         => $s->icon,
+                'windows'      => [],   // the app fills the suggested tiers itself
+            ];
+        })->values()->all();
     }
 
     /**

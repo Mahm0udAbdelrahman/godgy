@@ -7,7 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class SubscriptionFreeze extends Model
 {
-    protected $fillable = ['subscription_id', 'days', 'fee', 'starts_at', 'ends_at', 'ended_early_at', 'status'];
+    public const FEE_OWED = 'owed';
+    public const FEE_PAID = 'paid';
+
+    protected $fillable = ['subscription_id', 'days', 'fee', 'fee_status', 'starts_at', 'ends_at', 'ended_early_at', 'status'];
 
     protected $casts = [
         'status' => FreezeStatusEnum::class,
@@ -20,6 +23,15 @@ class SubscriptionFreeze extends Model
     public function subscription()
     {
         return $this->belongsTo(Subscription::class);
+    }
+
+    /**
+     * Running (started, days not over) or waiting for the gym to confirm the unfreeze.
+     */
+    public function holdsPlan(): bool
+    {
+        return $this->status === FreezeStatusEnum::AWAITING_UNFREEZE
+            || ($this->status === FreezeStatusEnum::ACTIVE && $this->starts_at <= now());
     }
 
     public function payments()

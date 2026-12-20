@@ -68,22 +68,71 @@
                     @endforeach
                 </section>
 
-                <section class="g-panel g-panel--flush" aria-labelledby="fees-title">
-                    <div class="g-panel__head"><h2 class="g-h2" id="fees-title">{{ __('Freeze & resale fees') }}</h2></div>
+                @php
+                    $percentRow = function (string $key, string $label, string $note) use ($pct, $values) {
+                        return ['key' => $key, 'label' => $label, 'note' => $note, 'value' => old($key, $pct($values[$key]))];
+                    };
+                @endphp
+                <section class="g-panel g-panel--flush" aria-labelledby="freeze-title">
+                    <div class="g-panel__head">
+                        <div>
+                            <h2 class="g-h2" id="freeze-title">{{ __('Freeze') }}</h2>
+                            <div class="g-sub">{{ __('A freeze starts at once; the gym collects the fee when it unfreezes the plan') }}</div>
+                        </div>
+                    </div>
                     @foreach ([
-                        ['freeze_fee_rate', __('Freeze fee'), __('Share of the daily price charged per frozen day')],
-                        ['freeze_platform_share', __('Freeze · platform share'), __('Platform part of the freeze fee')],
-                        ['sale_seller_fee_rate', __('Resale · seller fee'), __('Deducted from the seller’s share')],
-                        ['sale_buyer_fee_rate', __('Resale · buyer fee'), __('Added on top of the sale price')],
-                    ] as [$key, $label, $note])
+                        $percentRow('freeze_fee_rate', __('Freeze fee'), __('Share of the daily price charged per frozen day')),
+                        $percentRow('freeze_platform_share', __('Freeze · platform share'), __('Taken from the gym’s package when it confirms the unfreeze')),
+                    ] as $row)
                         <div class="g-setting">
                             <div class="g-setting__text">
-                                <label class="g-setting__name" for="{{ $key }}">{{ $label }}</label>
-                                <div class="g-setting__note">{{ $note }}</div>
+                                <label class="g-setting__name" for="{{ $row['key'] }}">{{ $row['label'] }}</label>
+                                <div class="g-setting__note">{{ $row['note'] }}</div>
                             </div>
-                            <span class="g-unit"><input id="{{ $key }}" name="{{ $key }}" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="{{ old($key, $pct($values[$key])) }}"><span>%</span></span>
+                            <span class="g-unit"><input id="{{ $row['key'] }}" name="{{ $row['key'] }}" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="{{ $row['value'] }}"><span>%</span></span>
                         </div>
                     @endforeach
+                    <div class="g-setting">
+                        <div class="g-setting__text">
+                            <label class="g-setting__name" for="freeze_packages">{{ __('Freeze lengths') }}</label>
+                            <div class="g-setting__note">{{ __('Days a trainee can pick, separated by commas (1–30)') }}</div>
+                        </div>
+                        <span class="g-unit"><input id="freeze_packages" name="freeze_packages" class="g-ltr" inputmode="numeric" value="{{ old('freeze_packages', $values['freeze_packages']) }}" style="width:110px"><span>{{ __('days') }}</span></span>
+                    </div>
+                </section>
+
+                <section class="g-panel g-panel--flush" aria-labelledby="resale-title">
+                    <div class="g-panel__head">
+                        <div>
+                            <h2 class="g-h2" id="resale-title">{{ __('Resale') }}</h2>
+                            <div class="g-sub">{{ __('The gym collects both fees in cash; the platform fee comes only from its package') }}</div>
+                        </div>
+                    </div>
+                    @foreach ([
+                        $percentRow('sale_buyer_fee_rate', __('Resale · buyer fee'), __('Added on top of the sale price')),
+                        $percentRow('sale_seller_fee_rate', __('Resale · seller fee'), __('Deducted from the seller’s share')),
+                        $percentRow('sale_platform_rate', __('Resale · platform fee'), __('Taken from the gym’s package on each sale')),
+                        $percentRow('resale_min_accept_percent', __('Resale · auto-accept'), __('A buyer’s offer at or above this share of the asking price is accepted')),
+                    ] as $row)
+                        <div class="g-setting">
+                            <div class="g-setting__text">
+                                <label class="g-setting__name" for="{{ $row['key'] }}">{{ $row['label'] }}</label>
+                                <div class="g-setting__note">{{ $row['note'] }}</div>
+                            </div>
+                            <span class="g-unit"><input id="{{ $row['key'] }}" name="{{ $row['key'] }}" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="{{ $row['value'] }}"><span>%</span></span>
+                        </div>
+                    @endforeach
+                </section>
+
+                <section class="g-panel g-panel--flush" aria-labelledby="renewal-title">
+                    <div class="g-panel__head"><h2 class="g-h2" id="renewal-title">{{ __('Renewal') }}</h2></div>
+                    <div class="g-setting">
+                        <div class="g-setting__text">
+                            <label class="g-setting__name" for="renewal_window_days">{{ __('Renewal window') }}</label>
+                            <div class="g-setting__note">{{ __("Renew shows only in the plan's last days") }}</div>
+                        </div>
+                        <span class="g-unit"><input id="renewal_window_days" name="renewal_window_days" type="number" inputmode="numeric" min="0" max="30" step="1" value="{{ old('renewal_window_days', $values['renewal_window_days']) }}"><span>{{ __('days') }}</span></span>
+                    </div>
                 </section>
             </div>
 

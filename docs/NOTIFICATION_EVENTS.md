@@ -118,15 +118,23 @@ on screen.
 
 ## 5. Freeze  [§4.9, §9.2, §9.8]
 
+> Client change request 2026-12, step 4: a freeze starts at once and unfreezing goes through the gym. `freeze_requested`, `freeze_withdrawn`, `freeze_confirmed` and `freeze_rejected` are legacy (old-flow rows only); the new events are below the table's first rows.
+
 | `type` | Trigger | To | Ch. | Prio | Title (en / ar) | Body (en) | Deep link |
 |---|---|---|---|---|---|---|---|
+| `freeze_started` | `POST /subscriptions/{id}/freeze` starting now (a planned one: the morning cron of `starts_at`) | 🧍 | P | ⚪ | Your freeze started / التجميد بدأ | Monthly at Iron House is frozen until **21 Dec**. | `/trainee/plan` |
+| `unfreeze_requested` | `POST …/unfreeze` on a running freeze, or one whose days are over → pending request `unfreeze` | 🏋️ (`confirm_freeze_resale`) | P | 🔴 | Unfreeze request / طلب فك تجميد | Ahmed M. wants to unfreeze **Monthly** — collect **EGP 53** in cash and confirm. | `/owner/requests/{id}/unfreeze` |
+| `unfreeze_confirmed` | gym `confirm` on `unfreeze` | 🧍 | P | 🟡 | Plan unfrozen / التجميد اتفك | Iron House confirmed your unfreeze — your plan runs until **18 Jan**. | `/trainee/plan` |
+| `freeze_fee_recorded` *(money)* | same — `freeze_platform_share` debited (ledger `freeze`) | 🏋️ (`top_up_package`) | I only | ⚪ | Freeze fee recorded / رسوم تجميد | EGP 53 received — EGP 16 taken from your package. | `/owner/ledger` |
+| `unfreeze_rejected` | gym `reject` on `unfreeze` (the plan stays frozen) | 🧍 | P | 🔴 | Unfreeze declined / فك التجميد اترفض | Iron House declined the unfreeze. *(reason)* Your plan is still frozen. | `/trainee/plan` |
+| `freeze_awaiting_unfreeze` | cron 00:10: the frozen days ran out, fee owed | 🧍 | P | 🔴 | Freeze over / التجميد خلص | Your frozen days are over — pay **EGP 53** at Iron House to run your plan again. | `/trainee/plan` |
 | `freeze_requested` | `POST /subscriptions/{id}/freeze` → pending request `freeze` | 🏋️ (`confirm_freeze_resale`) | P | 🔴 | Freeze request / طلب تجميد | Ahmed M. wants to freeze **Monthly** for **7 days** from Sat 14 Dec. Fee **EGP 53** in cash. | `/owner/requests/{id}/freeze` |
 | `freeze_withdrawn` | `POST …/unfreeze` on a **pending** freeze (request deleted) | 🏋️ (`confirm_freeze_resale`) | P | 🟡 | Freeze withdrawn / طلب التجميد اتسحب | Ahmed M. withdrew his freeze request — nothing to do. | `/owner/requests` |
 | `freeze_confirmed` | gym `confirm` on `freeze` | 🧍 | P | 🟡 | Freeze confirmed / التجميد اتأكد | Iron House confirmed your 7-day freeze from Sat 14 Dec. Your plan now ends **18 Jan**. | `/trainee/plan` |
 | `freeze_confirmed` *(money)* | same — admin share debited (ledger `freeze`) | 🏋️ (`top_up_package`) | I only | ⚪ | Freeze fee recorded / رسوم تجميد | EGP 53 received — EGP 16 taken from your package. | `/owner/ledger` |
 | `freeze_rejected` | gym `reject` on `freeze` (§9.2 "the trainee is told") | 🧍 | P | 🔴 | Freeze declined / طلب التجميد اترفض | Iron House declined your freeze. *(reason)* Your freeze is still available. | `/trainee/plan` |
 | `freeze_started` | cron: morning of `starts_at` | 🧍 | P | ⚪ | Your freeze started / التجميد بدأ | Monthly at Iron House is frozen until Fri 20 Dec. | `/trainee/plan` |
-| `freeze_ending` | cron: day before the freeze ends | 🧍 | P | 🟡 | Back tomorrow / التجميد بيخلص بكرة | Your freeze ends tomorrow — your plan runs again from Sat 21 Dec. | `/trainee/plan` |
+| `freeze_ending` | cron: day before an owed freeze ends | 🧍 | P | 🟡 | Freeze ends tomorrow / التجميد بيخلص بكرة | Your freeze ends tomorrow — pay **EGP 53** at the gym to unfreeze your plan. | `/trainee/plan` |
 | `freeze_ended_early` | `POST …/unfreeze` on a **running** freeze | 🏋️ (`confirm_freeze_resale`) | I only | ⚪ | Freeze ended early / متدرب فك التجميد | Ahmed M. ended his freeze early — his plan is active again. | `/owner/home` |
 | `plan_frozen_gym_closed` | `PATCH /owner/gyms/{gym}/status {is_open:false}` — every `active` plan at the gym freezes free (§9.8) | 🧍 (each plan holder) | P | 🔴 | Iron House closed temporarily / الجيم قفل مؤقتًا | Your plan is frozen **for free** while the gym is closed — this doesn't use your one freeze. | `/trainee/plan` |
 | `gym_reopened` | status `is_open:true` | 🧍 (plans frozen by the closure) | P | 🟡 | Iron House is open again / الجيم فتح تاني | Your plan runs again and now ends **3 days later**, on 17 Jan. | `/trainee/plan` |
@@ -147,7 +155,10 @@ walks every step, so the gym and **both** trainees need to hear.
 | `listing_trial_used` | `POST /market/listings/{id}/trial` | 🧍 seller | P | ⚪ | Someone is trying your gym / حد بيجرب الجيم | A buyer took a trial visit at Iron House for your listed plan. | `/trainee/market` |
 | `resale_trial` | same (trial pass created) | 🏋️ (`confirm_entry_cash`) | P | 🟡 | Trial visit / زيارة تجربة | A buyer of Ahmed M.'s plan has a free trial visit — let them in with code **GD-5110**. | `/owner/reception` |
 | `listing_reserved` | `POST /market/listings/{id}/negotiate` → `accepted`, listing `reserved` | 🧍 seller | P | 🔴 | A buyer reserved your plan / حد حجز اشتراكك | Sara K. offered **EGP 392**. Meet at Iron House — you get **EGP 380** after fees. | `/trainee/market` |
-| `listing_reserved` | same | 🧍 buyer | I only | 🟡 | Plan reserved for you / الاشتراك اتحجزلك | Pay **EGP 412** in cash at Iron House to take over the plan. | `/trainee/market` |
+| `listing_reserved` | same — the buyer's activation booking opens | 🧍 buyer | P | 🔴 | Plan reserved for you / الاشتراك اتحجزلك | Go to Iron House and pay **EGP 412** in cash to take over the plan. Your code: 482913. (ar: «يرجى التوجه لـ … ودفع الاشتراك») | `/trainee/bookings` |
+| `resale_activated` *(type `resale_completed`)* | the buyer approves the cash on the activation booking — the plan moves | 🧍 buyer | P | 🟡 | The plan is yours / الاشتراك بقى بتاعك | Monthly at Iron House is now yours, until 18 Jan. | `/trainee/plan` |
+| `resale_seller_payout` *(type `resale_buyer_paid`)* | same | 🧍 seller | P | 🔴 | Your plan was sold / اشتراكك اتباع | Collect **EGP 380** from Iron House. (ar: «استلم … ج.م من الجيم») | `/trainee/market` |
+| `resale_completed` *(seller)* | gym `confirm` → Seller paid | 🧍 seller | P | 🟡 | Sale complete / البيع خلص | Your Monthly at Iron House was sold for EGP 392. | `/trainee/market` |
 | `resale_reserved` | same → `resale` pending request at `buyer_visited` | 🏋️ (`confirm_freeze_resale`) | P | 🔴 | Plan sale to hand over / بيع اشتراك جديد | Sara K. is buying Ahmed M.'s Monthly — EGP 412 from the buyer, EGP 380 to the seller. | `/owner/requests/{id}/sale` |
 | `resale_buyer_paid` | `advance` past `buyer_paid` | 🧍 seller | P | 🔴 | The buyer paid / المشتري دفع | The buyer paid at Iron House. Pick up your **EGP 380** at reception. | `/trainee/market` |
 | `resale_completed` | last `advance` → `transferred`, plan moved | 🧍 buyer | P | 🟡 | The plan is yours / الاشتراك بقى بتاعك | Monthly at Iron House is now yours, until 11 Jan. | `/trainee/plan` |

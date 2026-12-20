@@ -68,6 +68,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/gyms', [V1\GymController::class, 'index']);
         Route::get('/gyms/{gym}', [V1\GymController::class, 'show'])->whereNumber('gym');
         Route::get('/gyms/{gym}/reviews', [V1\GymController::class, 'reviews'])->whereNumber('gym');
+        Route::get('/gyms/{gym}/reviews/summary', [V1\GymController::class, 'reviewsSummary'])->whereNumber('gym');
         Route::get('/offers', [V1\GymController::class, 'offers']);
     });
 
@@ -98,6 +99,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/subscriptions/{subscription}/freeze-quote', [V1\SubscriptionController::class, 'freezeQuote'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/freeze', [V1\SubscriptionController::class, 'freeze'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/unfreeze', [V1\SubscriptionController::class, 'unfreeze'])->whereNumber('subscription');
+        Route::post('/subscriptions/{subscription}/check-in', [V1\SubscriptionController::class, 'checkIn'])->whereNumber('subscription')->middleware('throttle:10,1');
         Route::post('/subscriptions/{subscription}/renew', [V1\SubscriptionController::class, 'renew'])->whereNumber('subscription');
         Route::post('/subscriptions/{subscription}/sell', [V1\SubscriptionController::class, 'sell'])->whereNumber('subscription');
 

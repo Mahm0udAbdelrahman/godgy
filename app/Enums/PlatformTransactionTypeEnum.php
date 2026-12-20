@@ -5,6 +5,8 @@ namespace App\Enums;
 enum PlatformTransactionTypeEnum: string
 {
     case COMMISSION = 'commission';
+    case FREEZE = 'freeze';
+    case SALE = 'sale';
     case OFFER_FEE = 'offer_fee';
     case MARKETING_FEE = 'ad_fee';
     case ACCOUNT_DELETION = 'account_deletion';
@@ -19,6 +21,11 @@ enum PlatformTransactionTypeEnum: string
      */
     public function label(): string
     {
-        return __('enums.' . $this->value);
+        return match ($this) {
+            // revenue lines: the fees, not the operation
+            self::FREEZE => __('Freeze fees'),
+            self::SALE   => __('Resale fees'),
+            default      => __('enums.' . $this->value),
+        };
     }
 }

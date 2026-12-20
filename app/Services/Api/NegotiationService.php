@@ -54,7 +54,7 @@ class NegotiationService
                 throw new BusinessException(__("This service doesn't take offers."));
             }
 
-            $date = $this->bookings->bookableDate($data['date'])->toDateString();
+            $date = $this->bookings->purchaseDate($service, $data['date'] ?? null)->toDateString();
             if (! $service->tier($data['window'])) {
                 throw BusinessException::field('window', __('This window is not sold for this service.'));
             }
@@ -156,15 +156,15 @@ class NegotiationService
                 'status'          => $accepted ? NegotiationStatusEnum::ACCEPTED : NegotiationStatusEnum::REJECTED,
             ]);
 
-            if ($accepted) {
-                app(SubscriptionSaleService::class)->reserve($sale, $buyer, $amount, $offer);
-            }
+            $booking = $accepted ? app(SubscriptionSaleService::class)->reserve($sale, $buyer, $amount, $offer) : null;
 
             return [
                 'result'        => $accepted ? 'accepted' : 'declined',
                 'attempts_left' => max(0, $max - $used - 1),
+                // accepted: go to the gym and pay — the activation pass (also in Bookings)
+                'purchase'      => $booking ? \App\Http\Resources\V1\ListingResource::purchase($sale->fresh(['gym.region', 'booking'])) : null,
                 'message'       => $accepted
-                    ? __('The seller accepted EGP :price. Pay at the gym to take the plan.', ['price' => $amount])
+                    ? __('The seller accepted EGP :price. Go to the gym and pay EGP :total to take the plan.', ['price' => $amount, 'total' => (int) round((float) $booking->price)])
                     : __('The seller declined EGP :price.', ['price' => $amount]),
             ];
         });

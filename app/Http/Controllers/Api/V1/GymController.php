@@ -33,7 +33,9 @@ class GymController extends Controller
     {
         $request->attributes->set('favourite_gym_ids', $this->engagement->favouriteIds($request->user(), 'gym'));
 
-        return $this->paginated($this->search->search($request->validated(), $this->perPage()), GymResource::class);
+        // stats: the price range of what the other filters keep — the filter sheet's slider bounds
+        return $this->paginated($this->search->search($request->validated(), $this->perPage()), GymResource::class,
+            $this->search->priceRange($request->validated()));
     }
 
     public function show(Request $request, int $gym)
@@ -43,13 +45,28 @@ class GymController extends Controller
         return $this->data(new GymDetailsResource($this->search->show($gym)));
     }
 
-    public function reviews(int $gym)
+    /**
+     * GymReview list — public to trainees (short author names). Filters: stars, with_comment.
+     */
+    public function reviews(Request $request, int $gym)
     {
         $gym = $this->visibleGym($gym);
+        $request->validate(['stars' => 'nullable|integer|between:1,5', 'with_comment' => 'nullable|in:0,1,true,false', 'sort' => 'nullable|in:newest']);
         $reviews = Rating::with(['trainee', 'booking.gymService.service', 'booking.gymOffer'])
-            ->where('gym_id', $gym->id)->where('target', 'gym')->latest()->paginate($this->perPage());
+            ->where('gym_id', $gym->id)->where('target', 'gym')
+            ->when($request->filled('stars'), fn ($q) => $q->where('stars', $request->integer('stars')))
+            ->when($request->boolean('with_comment'), fn ($q) => $q->whereNotNull('comment')->where('comment', '!=', ''))
+            ->latest()->paginate($this->perPage());
 
         return $this->paginated($reviews, GymReviewResource::class);
+    }
+
+    /**
+     * RatingsSummary — the average, the count and how many of each star (public).
+     */
+    public function reviewsSummary(int $gym, \App\Services\Gym\OwnerInsightsService $insights)
+    {
+        return $this->data($insights->ratingsSummary($this->visibleGym($gym)));
     }
 
     public function favourite(Request $request, int $gym)
@@ -96,7 +113,7 @@ class GymController extends Controller
 
     public function availability(Request $request, int $gym, int $service, BookingService $bookings)
     {
-        $request->validate(['date' => 'required|date_format:Y-m-d']);
+        $request->validate(['date' => 'nullable|date_format:Y-m-d']);   // a plan needs none
         $gym = $this->visibleGym($gym);
         $gymService = GymService::with('priceTiers')->available()->where('gym_id', $gym->id)->find($service)
             ?? throw BusinessException::notFound(__('Service not found.'));

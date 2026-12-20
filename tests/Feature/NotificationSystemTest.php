@@ -80,7 +80,7 @@ class NotificationSystemTest extends TestCase
             'address' => 'Abbas El Akkad St.', 'equipment' => ['cardio'], 'opens_at' => '06:00', 'closes_at' => '23:00',
         ])->assertCreated()->json('data');
         $this->postJson(self::API . "/owner/gyms/{$gym['id']}/submit", ['services' => [[
-            'template' => null, 'name' => 'Gym session', 'kind' => 'day_pass', 'windows' => $this->windows(150, 120, 90),
+            'template' => 'crossfit', 'kind' => 'add_on', 'windows' => array_map(fn ($w) => $w + ['max_attendance' => 20], $this->windows(150, 120, 90)),
             'negotiation_enabled' => false, 'min_accepted_price' => null,
         ]]])->assertOk();
 
@@ -95,7 +95,7 @@ class NotificationSystemTest extends TestCase
 
         Sanctum::actingAs($this->owner);
         $this->dayPassId = $this->postJson(self::API . "/owner/gyms/{$gym['id']}/services", [
-            'name' => 'Day pass', 'kind' => 'day_pass', 'daily_capacity' => 5, 'negotiation_enabled' => false, 'windows' => $this->windows(100, 80, 60),
+            'template' => 'day_pass', 'daily_capacity' => 5, 'negotiation_enabled' => false, 'windows' => $this->windows(100, 80, 60),
         ])->assertCreated()->json('data.id');
         $this->postJson(self::API . "/owner/gyms/{$gym['id']}/staff", [
             'name' => 'Mona Ali', 'phone' => '+201000000012', 'branch_id' => $gym['branches'][0]['id'], 'role' => 'reception',

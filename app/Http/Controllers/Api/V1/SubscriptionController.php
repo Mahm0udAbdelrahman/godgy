@@ -49,9 +49,12 @@ class SubscriptionController extends Controller
     public function freeze(FreezeRequest $request, int $subscription)
     {
         $plan = $this->owned($request, $subscription);
-        $this->freezes->request($request->user(), $plan, $request->validated());
+        $freeze = $this->freezes->request($request->user(), $plan, $request->validated());
 
-        return $this->data($this->resource($plan), __('Freeze requested — pay the fee in cash at the gym.'));
+        return $this->data($this->resource($plan), __('Your plan is frozen until :date. Pay EGP :fee at the gym when you unfreeze.', [
+            'date' => ApiFormat::date($freeze->ends_at),
+            'fee'  => (int) round((float) $freeze->fee),
+        ]));
     }
 
     public function unfreeze(Request $request, int $subscription)
@@ -60,6 +63,14 @@ class SubscriptionController extends Controller
         $message = $this->freezes->unfreeze($request->user(), $plan);
 
         return $this->data($this->resource($plan), $message);
+    }
+
+    public function checkIn(Request $request, int $subscription)
+    {
+        $plan = $this->owned($request, $subscription);
+        $this->subscriptions->checkIn($request->user(), $plan);
+
+        return $this->data($this->resource($plan), __("Checked in — have a great workout!"));
     }
 
     public function renew(Request $request, int $subscription)

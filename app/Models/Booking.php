@@ -10,7 +10,7 @@ class Booking extends Model
 {
     protected $fillable = [
         'code', 'trainee_id', 'gym_id', 'branch_id', 'gym_service_id', 'gym_offer_id', 'negotiation_offer_id',
-        'booking_date', 'tier', 'window_starts_at', 'window_ends_at', 'price', 'status', 'subscription_id', 'checked_in_at', 'cash_confirmed_at', 'cancelled_at', 'disputed_at', 'dispute_reason',
+        'booking_date', 'tier', 'window_starts_at', 'window_ends_at', 'price', 'status', 'subscription_id', 'subscription_sale_id', 'checked_in_at', 'cash_confirmed_at', 'cancelled_at', 'disputed_at', 'dispute_reason',
     ];
 
     protected $casts = [
@@ -52,6 +52,12 @@ class Booking extends Model
     public function subscription()
     {
         return $this->belongsTo(Subscription::class);
+    }
+
+    /** A resale's activation: the buyer pays here and takes the plan over (client change 2026-12). */
+    public function sale()
+    {
+        return $this->belongsTo(SubscriptionSale::class, 'subscription_sale_id');
     }
 
     public function review()

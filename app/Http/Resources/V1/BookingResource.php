@@ -35,6 +35,9 @@ class BookingResource extends JsonResource
             'from'                => F::time($this->window_starts_at),
             'to'                  => F::time($this->window_ends_at),
             'amount'              => F::money($this->price),
+            // visit | plan (buys a plan) | resale (takes over a plan from the market; listing_id)
+            'kind'                => $this->subscription_sale_id ? 'resale' : ($this->subscription_id ? 'plan' : 'visit'),
+            'listing_id'          => $this->subscription_sale_id,
             'status'              => $this->status === BookingStatusEnum::EXPIRED ? BookingStatusEnum::CANCELLED->value : $this->status->value,
             'pending_cash_amount' => $pendingCash,
             'booked_at'           => F::timestamp($this->created_at),
