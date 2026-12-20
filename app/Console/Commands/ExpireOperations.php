@@ -27,7 +27,7 @@ class ExpireOperations extends Command
     {
         // A plan's purchase waits for reception (or the trainee cancels it): only visits expire
         $bookings = Booking::where('status', BookingStatusEnum::BOOKED)
-            ->whereNull('subscription_id')
+            ->whereNull('subscription_id')->whereNull('subscription_sale_id')
             ->whereDate('booking_date', '<', today())
             ->update(['status' => BookingStatusEnum::EXPIRED]);
 

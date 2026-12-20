@@ -908,5 +908,14 @@
     "Freeze cancelled — your plan runs as before.": "التجميد اتلغى — اشتراكك شغال زي ما كان.",
     "Go to the gym and pay EGP :fee to unfreeze your plan.": "روح الجيم وادفع :fee ج.م عشان يتفك التجميد.",
     "Your unfreeze is already waiting for the gym — pay EGP :fee at reception.": "طلب فك التجميد مستني الجيم — ادفع :fee ج.م للاستقبال.",
-    "Unfreeze · :plan · :days-day freeze": "فك تجميد · :plan · تجميد :days يوم"
+    "Unfreeze · :plan · :days-day freeze": "فك تجميد · :plan · تجميد :days يوم",
+    "The gym must confirm the unfreeze first.": "لازم الجيم يأكد فك التجميد الأول.",
+    "Waiting for the buyer to approve the amount.": "مستنيين المشتري يوافق على المبلغ.",
+    "This sale was already handled.": "البيع ده اتعمل قبل كده.",
+    "This sale is confirmed like a booking — check the buyer's code at reception.": "البيع ده بيتأكد زي الحجز — اتأكد من كود المشتري في الاستقبال.",
+    "The buyer already paid — this sale can no longer be stopped here.": "المشتري دفع خلاص — البيع ده مينفعش يتوقف من هنا.",
+    "Seller paid EGP :amount — sale closed.": "البائع استلم :amount ج.م — البيع اتقفل.",
+    "The seller accepted EGP :price. Go to the gym and pay EGP :total to take the plan.": "البائع وافق على :price ج.م. روح الجيم وادفع :total ج.م عشان الاشتراك يتنقل لك.",
+    "Resale · platform fee": "إعادة البيع · عمولة المنصة",
+    "Taken from the gym’s package on each sale": "بتتخصم من باقة الجيم في كل عملية بيع"
 }

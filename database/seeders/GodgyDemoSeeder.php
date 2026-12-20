@@ -571,12 +571,11 @@ class GodgyDemoSeeder extends Seeder
         $sarasPlan = $this->plan($this->u['sara'], 'iron', 'monthly', 'peak', $this->price('iron', 'monthly', 'peak'), 0, 'pending_payment');
         $requests->open(GymRequestTypeEnum::SUBSCRIPTION, $iron, $this->u['sara'], $sarasPlan, (float) $sarasPlan->price, 'Monthly plan · Peak');
 
-        // Resale: Youssef buys a plan another trainee sells at Iron House (the 4-step handover starts)
-        $sale = SubscriptionSale::where('gym_id', $iron->id)->where('status', 'listed')->where('seller_id', '!=', $this->u['ahmed']->id)->first();
-        $sale->update(['buyer_id' => $this->u['youssef']->id, 'agreed_price' => $sale->app_price,
-            'seller_fee' => round($sale->app_price * 0.03), 'buyer_fee' => round($sale->app_price * 0.05), 'status' => 'reserved']);
-        $requests->open(GymRequestTypeEnum::RESALE, $iron, $this->u['youssef'], $sale, $sale->app_price + round($sale->app_price * 0.05),
-            "Buys {$sale->seller->name}'s {$sale->subscription->type->label()}");
+        // Resale: Youssef buys a plan another trainee sells at Iron House — his activation booking waits
+        // for reception like any booking (code at the desk, cash, his approval)
+        $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->where('gym_id', $iron->id)->where('status', 'listed')
+            ->where('seller_id', '!=', $this->u['ahmed']->id)->first();
+        app(\App\Services\SubscriptionSaleService::class)->reserve($sale, $this->u['youssef'], (int) round((float) $sale->app_price));
 
         GymRequest::where('gym_id', $iron->id)->whereIn('type', ['membership', 'unfreeze', 'subscription', 'resale'])
             ->get()->each(fn ($r, $i) => $r->forceFill(['created_at' => $this->now->copy()->subMinutes(25 + $i * 40)])->save());

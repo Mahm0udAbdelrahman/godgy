@@ -31,9 +31,11 @@ class SettingService
         'freeze_fee_rate'             => [30, 'decimal', 'freeze'],
         'freeze_platform_share'       => [30, 'decimal', 'freeze'],
         'freeze_packages'             => ['3,7,10', 'string', 'freeze'],
-        // subscription resale fees (percent of the sale price) and the auto-accept threshold of buyer offers
+        // subscription resale fees (percent of the sale price) and the auto-accept threshold of buyer offers;
+        // the gym collects the buyer and seller fees in cash; GODGY's cut (platform rate) comes out of its package
         'sale_seller_fee_rate'        => [3, 'decimal', 'sale'],
         'sale_buyer_fee_rate'         => [5, 'decimal', 'sale'],
+        'sale_platform_rate'          => [5, 'decimal', 'sale'],
         'resale_min_accept_percent'   => [90, 'decimal', 'sale'],
         // negotiation
         'negotiation_max_attempts'    => [3, 'int', 'negotiation'],

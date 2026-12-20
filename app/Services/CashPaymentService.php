@@ -38,14 +38,14 @@ class CashPaymentService
     public function confirmCash(Booking $booking, User $receivedBy, float $amountReceived, array $addOnIds = [], ?string $summary = null, ?int $branchId = null): CashPayment
     {
         return DB::transaction(function () use ($booking, $receivedBy, $amountReceived, $addOnIds, $summary, $branchId) {
-            $booking = Booking::with(['gym', 'trainee', 'gymService.service', 'gymOffer'])->whereKey($booking->id)->lockForUpdate()->first();
+            $booking = Booking::with(['gym', 'trainee', 'gymService.service', 'gymOffer', 'sale'])->whereKey($booking->id)->lockForUpdate()->first();
 
             if (! in_array($booking->status, [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN], true)) {
                 throw new BusinessException(__('This entry was already confirmed.'));
             }
 
-            $rate       = $this->commission->rateFor($booking);
-            $commission = (int) round($amountReceived * $rate / 100);
+            // a resale's activation takes the sale's platform fee, not a rate on the buyer's total
+            [$rate, $commission] = $this->commission->forBooking($booking, $amountReceived);
 
             $payment = CashPayment::create([
                 'gym_id'            => $booking->gym_id,
@@ -83,9 +83,14 @@ class CashPaymentService
                 ]);
             }
 
+            // a resale needs the platform fee covered: a low balance blocks the activation (402)
             $this->wallet->deductCommission($booking->gym, $commission, $payment,
                 __(':type — :name', ['type' => $this->ledgerType($booking)->label(), 'name' => $booking->trainee?->name]),
-                $this->ledgerType($booking), true);
+                $this->ledgerType($booking), ! $booking->subscription_sale_id);
+
+            if ($booking->subscription_sale_id) {
+                app(SubscriptionSaleService::class)->cashConfirmed($booking);
+            }
 
             $this->requests->close($booking, GymRequestStatusEnum::CONFIRMED, $receivedBy);
 
@@ -104,6 +109,7 @@ class CashPaymentService
     public function ledgerType(Booking $booking): WalletTransactionTypeEnum
     {
         return match (true) {
+            (bool) $booking->subscription_sale_id                            => WalletTransactionTypeEnum::SALE,
             (bool) $booking->subscription_id                                 => WalletTransactionTypeEnum::SUBSCRIPTION,
             $booking->gym_offer_id || $booking->gymService?->kind === ServiceKindEnum::DAY_PASS => WalletTransactionTypeEnum::ENTRY,
             default                                                          => WalletTransactionTypeEnum::SERVICE,
@@ -137,6 +143,10 @@ class CashPaymentService
 
             if ($booking->subscription_id) {
                 $this->activateSubscription($booking->subscription);
+            }
+            // a resale: the buyer's approval moves the plan to them
+            if ($booking->subscription_sale_id) {
+                app(SubscriptionSaleService::class)->transfer($booking);
             }
         });
 

@@ -27,6 +27,23 @@ class CommissionService
         };
     }
 
+    /**
+     * What a booking's cash confirmation takes from the package: [rate %, amount]. A resale's
+     * activation booking takes the sale's platform fee (price × sale_platform_rate, snapshotted at
+     * the reservation), not a rate on the buyer's total.
+     *
+     * @return array{0: float, 1: int}
+     */
+    public function forBooking(Booking $booking, float $cash): array
+    {
+        if ($booking->subscription_sale_id && ($sale = $booking->sale)) {
+            return [(float) $sale->platform_fee_rate, (int) round((float) $sale->platform_fee)];
+        }
+        $rate = $this->rateFor($booking);
+
+        return [$rate, (int) round($cash * $rate / 100)];
+    }
+
     public function amount(float $base, float $rate): float
     {
         return round($base * $rate / 100, 2);

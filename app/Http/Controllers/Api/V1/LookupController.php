@@ -47,6 +47,8 @@ class LookupController extends Controller
             'commission_rate'       => round($rate / 100, 4),
             'freeze_fee_rate'       => round((float) $settings->get('freeze_fee_rate') / 100, 4),
             'resale_buyer_fee_rate' => round((float) $settings->get('sale_buyer_fee_rate') / 100, 4),
+            'resale_seller_fee_rate' => round((float) $settings->get('sale_seller_fee_rate') / 100, 4),
+            'resale_platform_rate'  => round((float) $settings->get('sale_platform_rate') / 100, 4),
             'negotiation_attempts'  => (int) $settings->get('negotiation_max_attempts'),
             'offer_publish_fee'     => (int) round((float) $settings->get('offer_publishing_fee')),
             'offer_day_rates'       => (object) $settings->offerDayRates(),

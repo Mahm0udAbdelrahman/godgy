@@ -207,6 +207,10 @@ class BookingService
 
             $this->release($booking);
             $this->requests->close($booking, GymRequestStatusEnum::REJECTED);
+            // a resale's activation: the listing goes back to the market
+            if ($booking->subscription_sale_id) {
+                app(\App\Services\SubscriptionSaleService::class)->buyerCancelled($booking);
+            }
         });
 
         Notifier::gym($booking->gym, 'booking_cancelled_by_trainee', [

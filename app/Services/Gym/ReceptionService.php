@@ -70,9 +70,9 @@ class ReceptionService
             in_array($booking->status, [BookingStatusEnum::CASH_CONFIRMED, BookingStatusEnum::COMPLETED, BookingStatusEnum::DISPUTED], true)
                 => __('Already used — entry confirmed at :time.', ['time' => $booking->cash_confirmed_at?->copy()->setTimezone(GymFacts::tz())->format('H:i') ?? '—']),
             // the date only, never the time of day; a plan bought earlier starts on any later day
-            $booking->subscription_id === null && $booking->booking_date->toDateString() !== GymFacts::today()
+            $booking->subscription_id === null && $booking->subscription_sale_id === null && $booking->booking_date->toDateString() !== GymFacts::today()
                 => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
-            $booking->subscription_id !== null && $booking->booking_date->toDateString() > GymFacts::today()
+            ($booking->subscription_id !== null || $booking->subscription_sale_id !== null) && $booking->booking_date->toDateString() > GymFacts::today()
                 => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
             default => null,
         };
@@ -88,13 +88,14 @@ class ReceptionService
             return $this->invalid($gym, strtoupper(trim((string) ($code ?? $qr))), __('No booking with this code.'));
         }
 
-        $booking->loadMissing(['gym', 'trainee', 'gymService.service', 'gymOffer']);
+        $booking->loadMissing(['gym', 'trainee', 'gymService.service', 'gymOffer', 'sale.seller']);
         $reason  = $this->invalidReason($booking, $gym);
         $valid   = $reason === null;
         $price   = (int) round((float) $booking->price);
-        $rate    = $this->commission->rateFor($booking);
         $due     = $valid ? $price : 0;
-        $commission = $valid ? (int) round($due * $rate / 100) : 0;
+        [$rate, $commission] = $this->commission->forBooking($booking, $due);
+        $commission = $valid ? $commission : 0;
+        $sale    = $booking->sale;
         $trainee = $booking->trainee;
 
         return [
@@ -112,13 +113,24 @@ class ReceptionService
             'window'          => $booking->tier?->value,
             'window_from'     => F::time($booking->window_starts_at),
             'window_to'       => F::time($booking->window_ends_at),
+            // `resale`: the buyer takes over [resale.seller_name]'s plan once they approve the amount
+            'kind'            => $sale ? 'resale' : ($booking->subscription_id ? 'plan' : 'visit'),
+            'resale'          => $sale ? [
+                'listing_id'   => $sale->id,
+                'seller_name'  => (string) $sale->seller?->name,
+                'price'        => (int) round((float) $sale->agreed_price),
+                'buyer_fee'    => (int) round((float) $sale->buyer_fee),
+                'seller_gets'  => (int) round($sale->sellerNet()),
+                'gym_share'    => (int) round((float) $sale->buyer_fee + (float) $sale->seller_fee),
+                'platform_fee' => (int) round((float) $sale->platform_fee),
+            ] : null,
             'price_type'      => match (true) {
                 (bool) $booking->gym_offer_id         => 'offer',
                 (bool) $booking->negotiation_offer_id => 'negotiated',
                 default                               => 'regular',
             },
             'service_price'   => $price,
-            'add_ons'         => $valid ? $this->addOns($booking) : [],
+            'add_ons'         => $valid && ! $sale ? $this->addOns($booking) : [],
             'is_valid'        => $valid,
             'invalid_reason'  => $reason,
             'cash_to_collect' => $due,

@@ -75,6 +75,7 @@
                         ['freeze_platform_share', __('Freeze · platform share'), __('Platform part of the freeze fee')],
                         ['sale_seller_fee_rate', __('Resale · seller fee'), __('Deducted from the seller’s share')],
                         ['sale_buyer_fee_rate', __('Resale · buyer fee'), __('Added on top of the sale price')],
+                        ['sale_platform_rate', __('Resale · platform fee'), __('Taken from the gym’s package on each sale')],
                     ] as [$key, $label, $note])
                         <div class="g-setting">
                             <div class="g-setting__text">

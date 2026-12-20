@@ -613,47 +613,201 @@ class PlatformFlowTest extends TestCase
         $this->assertFalse($subscription->fresh()->freeze_used);
     }
 
-    public function test_resale_trial_offer_and_four_step_handover(): void
+    private function planToSell(int $daysLeft = 15): Subscription
+    {
+        return Subscription::create([
+            'trainee_id' => $this->trainee->id, 'gym_id' => Gym::first()->id, 'subscription_plan_id' => $this->monthlyId,
+            'type' => 'monthly', 'duration_days' => 30, 'tier' => 'off_peak', 'window_starts_at' => '06:00', 'window_ends_at' => '11:59',
+            'price' => 600, 'status' => 'active', 'starts_at' => now()->subDays(30 - $daysLeft), 'ends_at' => now()->addDays($daysLeft),
+        ]);
+    }
+
+    /**
+     * Client change request 2026-12, step 6: the resale is activated at the gym like a booking. The
+     * fees come from the dashboard; GODGY's cut is its own rate, from the gym's package only.
+     */
+    public function test_resale_activates_like_a_booking_with_dashboard_fees(): void
     {
         $gym = $this->approvedGym();
+        app(\App\Services\SettingService::class)->set(['sale_platform_rate' => 10]);
         $buyer = User::create(['name' => 'Buyer', 'email' => 'b@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
-        $subscription = Subscription::create([
-            'trainee_id' => $this->trainee->id, 'gym_id' => $gym->id, 'subscription_plan_id' => $this->monthlyId,
-            'type' => 'monthly', 'duration_days' => 30, 'tier' => 'off_peak', 'window_starts_at' => '06:00', 'window_ends_at' => '11:59',
-            'price' => 600, 'status' => 'active', 'starts_at' => now()->subDays(15), 'ends_at' => now()->addDays(15),
-        ]);
+        $subscription = $this->planToSell();
 
         Sanctum::actingAs($this->trainee);
         $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 700])->assertStatus(422)->assertJsonValidationErrors('asking_price');
         $listingId = $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertOk()
             ->assertJsonPath('data.subscription.status', 'listed_for_sale')->json('data.listing_id');
         $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertStatus(409);
+        // the seller sees the fee the gym keeps: 3 % of 300 = 9
+        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.seller_fee', 9)->assertJsonPath('data.seller_gets', 291);
+        $this->getJson(self::API . '/app-configs')->assertJsonPath('data.resale_seller_fee_rate', 0.03)
+            ->assertJsonPath('data.resale_platform_rate', 0.1)->assertJsonPath('data.resale_buyer_fee_rate', 0.05);
 
         Sanctum::actingAs($buyer);
-        $this->getJson(self::API . '/market/listings')->assertJsonPath('data.data.0.total', 315)->assertJsonPath('data.data.0.plan_kind', 'monthly')
-            ->assertJsonPath('data.data.0.is_mine', false);
-        $this->deleteJson(self::API . "/market/listings/{$listingId}")->assertForbidden()->assertJsonPath('message', 'Only the seller can withdraw a listing.');
-        $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertCreated()->assertJsonStructure(['data' => ['listing_id', 'gym_name', 'code', 'qr_payload', 'date']]);
-        $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertStatus(409);
-        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.trial_used', true);
-        $this->postJson(self::API . "/market/listings/{$listingId}/negotiate", ['offered_price' => 200])->assertOk()->assertJsonPath('data.result', 'declined')->assertJsonPath('data.attempts_left', 2);
-        $this->postJson(self::API . "/market/listings/{$listingId}/negotiate", ['offered_price' => 280])->assertOk()->assertJsonPath('data.result', 'accepted');
+        $this->getJson(self::API . '/market/listings')->assertJsonPath('data.data.0.total', 315)->assertJsonPath('data.data.0.is_mine', false)
+            ->assertJsonPath('data.data.0.seller_fee', null);
+        $this->deleteJson(self::API . "/market/listings/{$listingId}")->assertForbidden();
+        $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertCreated();
+        $this->postJson(self::API . "/market/listings/{$listingId}/negotiate", ['offered_price' => 200])->assertOk()->assertJsonPath('data.result', 'declined')
+            ->assertJsonPath('data.purchase', null);
+
+        // accepted at 280: the buyer pays 280 + 5 % = 294 at the gym — an activation pass, also in Bookings
+        $purchase = $this->postJson(self::API . "/market/listings/{$listingId}/negotiate", ['offered_price' => 280])->assertOk()
+            ->assertJsonPath('data.result', 'accepted')->assertJsonPath('data.purchase.total', 294)->assertJsonPath('data.purchase.buyer_fee', 14)
+            ->assertJsonPath('data.purchase.paid', false)->json('data.purchase');
+        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.status', 'reserved')
+            ->assertJsonPath('data.purchase.code', $purchase['code']);
+        $this->getJson(self::API . '/bookings?tab=upcoming')->assertJsonFragment(['id' => $purchase['booking_id'], 'kind' => 'resale', 'amount' => 294]);
+
+        // the gym's card: buyer pays 294, seller gets 272, gym keeps 14 + 8, GODGY takes 10 % of 280 = 28 from the package
+        Sanctum::actingAs($this->reception);
+        $req = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=resale")->assertJsonPath('data.data.0.amount', 294)->json('data.data.0');
+        $this->getJson(self::API . "/owner/requests/{$req['id']}")->assertJsonPath('data.resale.flow', 'booking')
+            ->assertJsonPath('data.resale.stage', 'awaiting_cash')->assertJsonPath('data.resale.buyer_pays', 294)
+            ->assertJsonPath('data.resale.seller_gets', 272)->assertJsonPath('data.resale.gym_share', 22)
+            ->assertJsonPath('data.resale.platform_fee', 28)->assertJsonPath('data.resale.admin_share', 28);
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/advance")->assertStatus(422);
+
+        // reception checks the buyer's code like a booking
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $purchase['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', true)->assertJsonPath('data.kind', 'resale')->assertJsonPath('data.cash_to_collect', 294)
+            ->assertJsonPath('data.commission', 28)->assertJsonPath('data.resale.seller_gets', 272)->assertJsonPath('data.add_ons', []);
+
+        // a balance that can't cover the platform fee blocks the activation
+        $wallet = app(WalletService::class)->walletOf($this->owner);
+        $balance = (float) $wallet->balance;
+        $wallet->update(['balance' => 10]);
+        $this->postJson(self::API . "/owner/reception/{$purchase['booking_id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 294])->assertStatus(402);
+        $wallet->update(['balance' => $balance]);
+
+        $this->postJson(self::API . "/owner/reception/{$purchase['booking_id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 294])
+            ->assertOk()->assertJsonPath('data.commission', 28);
+        $this->assertEquals($balance - 28, $this->balance());
+        $this->assertTrue(\App\Models\PlatformTransaction::where('type', 'sale')->where('amount', 28)->exists());
+        $this->getJson(self::API . "/owner/requests/{$req['id']}")->assertJsonPath('data.resale.stage', 'awaiting_buyer');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertStatus(409);
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/reject")->assertStatus(409);
+
+        // the buyer approves the amount: the plan moves to them
+        Sanctum::actingAs($buyer);
+        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.purchase.paid', true);
+        $this->postJson(self::API . "/bookings/{$purchase['booking_id']}/approve-cash")->assertOk();
+        $this->assertEquals('sold', $subscription->fresh()->status->value);
+        $this->getJson(self::API . '/subscriptions')->assertJsonPath('data.0.status', 'active')
+            ->assertJsonPath('data.0.ends_at', \App\Support\ApiFormat::timestamp($subscription->ends_at));
+
+        // the seller collects 272 at the gym; the gym marks Seller paid
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . '/market/listings?mine=1')->assertJsonPath('data.data.0.status', 'sold')
+            ->assertJsonPath('data.data.0.seller_payout_pending', true)->assertJsonPath('data.data.0.seller_gets', 272);
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/requests/{$req['id']}")->assertJsonPath('data.resale.stage', 'awaiting_seller_payout');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertOk()->assertJsonPath('message', 'Seller paid EGP 272 — sale closed.');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertStatus(409);
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . '/market/listings?mine=1')->assertJsonPath('data.data.0.seller_payout_pending', false);
+        // the platform fee was the only debit
+        $this->assertEquals($balance - 28, $this->balance());
+    }
+
+    /**
+     * Step 6: the buyer cancelling the activation booking, the gym stopping it before the cash, and
+     * the seller withdrawing all put the listing back (or off) the market with the booking cancelled.
+     */
+    public function test_resale_reservation_released_by_buyer_gym_or_seller(): void
+    {
+        $gym = $this->approvedGym();
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'b@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $subscription = $this->planToSell();
+        Sanctum::actingAs($this->trainee);
+        $listingId = $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->json('data.listing_id');
+
+        $reserve = function () use ($buyer, $listingId) {
+            Sanctum::actingAs($buyer);
+            return $this->postJson(self::API . "/market/listings/{$listingId}/negotiate", ['offered_price' => 300])
+                ->assertJsonPath('data.result', 'accepted')->json('data.purchase.booking_id');
+        };
+
+        // the buyer cancels: back on the market
+        $booking = $reserve();
+        $this->postJson(self::API . "/bookings/{$booking}/cancel")->assertOk();
+        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.status', 'active')->assertJsonPath('data.purchase', null);
+
+        // the gym stops it before the cash: back on the market, the booking cancelled
+        $booking = $reserve();
+        Sanctum::actingAs($this->reception);
+        $req = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=resale")->json('data.data.0');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/reject")->assertOk();
+        $this->assertSame('cancelled', \App\Models\Booking::find($booking)->status->value);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => \App\Models\Booking::find($booking)->code])
+            ->assertJsonPath('data.is_valid', false);
+
+        // the seller withdraws a reserved listing: the buyer's booking is cancelled
+        $booking = $reserve();
+        Sanctum::actingAs($this->trainee);
+        $this->deleteJson(self::API . "/market/listings/{$listingId}")->assertOk();
+        $this->assertSame('cancelled', \App\Models\Booking::find($booking)->status->value);
+        $this->assertSame('active', $subscription->fresh()->status->value);
+    }
+
+    /**
+     * A sale reserved before 2026-12-20 (no activation booking) finishes on the old four steps; GODGY's
+     * share there was the buyer fee.
+     */
+    public function test_resale_reserved_before_the_change_finishes_on_the_old_steps(): void
+    {
+        $gym = $this->approvedGym();
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'b@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $subscription = $this->planToSell();
+        $sale = \App\Models\SubscriptionSale::create([
+            'subscription_id' => $subscription->id, 'seller_id' => $this->trainee->id, 'buyer_id' => $buyer->id, 'gym_id' => $gym->id,
+            'remaining_days' => 15, 'app_price' => 300, 'min_accepted_price' => 270, 'agreed_price' => 280,
+            'seller_fee_rate' => 3, 'buyer_fee_rate' => 5, 'seller_fee' => 8, 'buyer_fee' => 14, 'status' => 'reserved',
+        ]);
+        app(\App\Services\GymRequestService::class)->open(\App\Enums\GymRequestTypeEnum::RESALE, $gym, $buyer, $sale, 294, 'legacy');
 
         $balance = $this->balance();
         Sanctum::actingAs($this->reception);
-        $req = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=resale")->assertJsonPath('data.data.0.amount', 294)->json('data.data.0');
+        $req = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=resale")->json('data.data.0');
+        $this->getJson(self::API . "/owner/requests/{$req['id']}")->assertJsonPath('data.resale.flow', 'steps')->assertJsonPath('data.resale.admin_share', 14);
         $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertStatus(422);
         foreach (['buyer_paid', 'seller_paid', 'transferred'] as $next) {
             $this->postJson(self::API . "/owner/requests/{$req['id']}/advance")->assertOk()->assertJsonPath('data.resale.current_step', $next);
         }
         $this->postJson(self::API . "/owner/requests/{$req['id']}/advance")->assertOk()
             ->assertJsonPath('message', 'Sale complete — EGP 14 taken from your package.');
-        $this->postJson(self::API . "/owner/requests/{$req['id']}/advance")->assertStatus(409);
 
-        // GODGY's share is the buyer fee: 5 % of 280 = 14
         $this->assertEquals($balance - 14, $this->balance());
         $this->assertEquals('sold', $subscription->fresh()->status->value);
         $this->assertTrue(Subscription::where('trainee_id', $buyer->id)->where('status', 'active')->exists());
+    }
+
+    /**
+     * Step 5: a frozen plan, one waiting for its unfreeze, or with an unfreeze request pending can't be
+     * sold; once the gym confirms the unfreeze it can, although the one freeze is used.
+     */
+    public function test_selling_waits_for_the_gym_to_confirm_the_unfreeze(): void
+    {
+        $gym = $this->approvedGym();
+        $subscription = $this->planToSell();
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/subscriptions/{$subscription->id}/freeze", ['days' => 3, 'starts_at' => now()->toIso8601ZuluString()])->assertOk();
+
+        $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertStatus(409)
+            ->assertJsonPath('code', 'unfreeze_not_confirmed')->assertJsonPath('message', 'The gym must confirm the unfreeze first.');
+        $this->postJson(self::API . "/subscriptions/{$subscription->id}/unfreeze")->assertOk();
+        $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertStatus(409)
+            ->assertJsonPath('code', 'unfreeze_not_confirmed');
+
+        Sanctum::actingAs($this->reception);
+        $req = $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=unfreeze")->json('data.data.0');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertOk();
+
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . "/subscriptions/{$subscription->id}")->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.freeze_used', true)->assertJsonPath('data.can_sell', true);
+        $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertOk()
+            ->assertJsonPath('data.subscription.status', 'listed_for_sale');
     }
 
     public function test_balance_that_cannot_cover_commission_blocks_bookings_and_low_balance_alert(): void

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\BookingStatusEnum;
 use App\Enums\FreezeStatusEnum;
 use App\Enums\GymRequestStatusEnum;
 use App\Enums\GymRequestTypeEnum;
@@ -9,22 +10,31 @@ use App\Enums\SubscriptionSaleStatusEnum;
 use App\Enums\SubscriptionStatusEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Exceptions\BusinessException;
+use App\Models\Booking;
 use App\Models\GymRequest;
 use App\Models\NegotiationOffer;
 use App\Models\ResaleTrial;
 use App\Models\Subscription;
 use App\Models\SubscriptionSale;
 use App\Models\User;
+use App\Support\GymFacts;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Plan resale market (contract §4.10, §9.3).
- *  - the seller lists the plan at 1 … plan price; the buyer pays seller_price + buyer_fee
- *    (buyer_fee = round(price × sale_buyer_fee_rate)); the gym keeps the seller fee
+ * Plan resale market (contract §4.10, §9.3; client change request 2026-12, steps 5–6).
+ *  - only an active plan is listed: not frozen, not waiting for its unfreeze (the gym must confirm
+ *    the unfreeze first); listing is instant and the seller can withdraw it
+ *  - the seller lists the plan at 1 … plan price; the buyer pays price + buyer_fee, the seller gets
+ *    price − seller_fee (both rates from the dashboard); the gym collects both fees in cash (its share)
+ *  - GODGY's cut is platform_fee = round(price × sale_platform_rate), taken from the gym's package
+ *    only — never from the buyer or the seller; the three rates are snapshotted at the reservation
  *  - one trial visit per listing per buyer; 3 price offers per buyer, accepted at
  *    >= resale_min_accept_percent of the asking price, which reserves the listing
- *  - no gym approval: reception walks the reserved sale through 4 handover steps
- *    buyer_visited → buyer_paid → seller_paid → transferred, then the plan moves to the buyer
+ *  - a reservation opens the buyer's activation booking (code / QR): reception checks it and
+ *    confirms the cash (platform fee debited; a low balance answers 402), the buyer approves the
+ *    amount and the plan moves to the buyer; the gym then pays the seller and marks Seller paid
+ *  - sales reserved before 2026-12-20 have no booking: reception walks them through the old 4
+ *    handover steps buyer_visited → buyer_paid → seller_paid → transferred
  */
 class SubscriptionSaleService
 {
@@ -47,7 +57,7 @@ class SubscriptionSaleService
 
     public static function relations(): array
     {
-        return ['gym.region', 'subscription', 'trials'];
+        return ['gym.region', 'subscription', 'trials', 'booking'];
     }
 
     /**
@@ -98,8 +108,10 @@ class SubscriptionSaleService
                 ->orWhere(fn ($q) => $q->whereIn('status', [FreezeStatusEnum::ACTIVE, FreezeStatusEnum::PENDING_PAYMENT])
                     ->where(fn ($q) => $q->where('ends_at', '>', now())->orWhere('fee_status', \App\Models\SubscriptionFreeze::FEE_OWED))))
                 ->exists();
-            if ($frozen) {
-                throw new BusinessException(__('A frozen plan, or one with a freeze request, cannot be sold.'));
+            $unfreezePending = GymRequest::where('requestable_type', (new \App\Models\SubscriptionFreeze)->getMorphClass())
+                ->whereIn('requestable_id', $subscription->freezes()->pluck('id'))->pending()->exists();
+            if ($frozen || $unfreezePending) {
+                throw (new BusinessException(__('The gym must confirm the unfreeze first.')))->withReason('unfreeze_not_confirmed');
             }
 
             if ($subscription->sales()->whereIn('status', [SubscriptionSaleStatusEnum::LISTED, SubscriptionSaleStatusEnum::RESERVED, SubscriptionSaleStatusEnum::PAID])->exists()) {
@@ -150,6 +162,7 @@ class SubscriptionSaleService
             $reserved = $sale->status === SubscriptionSaleStatusEnum::RESERVED;
 
             $this->releaseOffer($sale);
+            $this->cancelBooking($sale);
             GymRequest::where('requestable_type', $sale->getMorphClass())->where('requestable_id', $sale->id)->pending()->delete();
             $sale->update(['status' => SubscriptionSaleStatusEnum::CANCELLED]);
 
@@ -198,20 +211,48 @@ class SubscriptionSaleService
     }
 
     /**
-     * An accepted price offer reserves the listing for the buyer and opens the gym's
-     * resale request (handover steps). Runs inside the offer's transaction.
+     * An accepted price offer reserves the listing for the buyer: the three rates are snapshotted,
+     * the buyer's activation booking opens (paid at the gym like a booking) and the gym's resale
+     * request tracks it until the seller is paid. Runs inside the offer's transaction.
      */
-    public function reserve(SubscriptionSale $sale, User $buyer, int $price, ?NegotiationOffer $offer = null): void
+    public function reserve(SubscriptionSale $sale, User $buyer, int $price, ?NegotiationOffer $offer = null): Booking
     {
-        $fees = $this->fees($price, (float) $sale->seller_fee_rate, (float) $sale->buyer_fee_rate);
+        $sellerRate   = (float) $this->settings->get('sale_seller_fee_rate');
+        $buyerRate    = (float) $this->settings->get('sale_buyer_fee_rate');
+        $platformRate = (float) $this->settings->get('sale_platform_rate');
+        $fees  = $this->fees($price, $sellerRate, $buyerRate, $platformRate);
         $trial = $sale->trials()->where('buyer_id', $buyer->id)->first();
+
+        // GODGY's cut comes out of the gym's package: a gym that can't cover it can't take the sale
+        $this->rules->assertCanCoverCommission($sale->gym, $fees['platform_fee']);
+
+        $original = $sale->subscription;
+        $booking  = Booking::create([
+            'code'                 => CodeGenerator::unique('bookings', 'code', 6, 'GD-', digitsOnly: true),
+            'trainee_id'           => $buyer->id,
+            'gym_id'               => $sale->gym_id,
+            'branch_id'            => $sale->gym?->mainBranch?->id,
+            'gym_service_id'       => $original->subscription_plan_id,
+            'subscription_sale_id' => $sale->id,
+            'booking_date'         => GymFacts::today(),
+            'tier'                 => $original->tier,
+            'window_starts_at'     => $original->window_starts_at,
+            'window_ends_at'       => $original->window_ends_at,
+            'price'                => $fees['buyer_total'],
+            'status'               => BookingStatusEnum::BOOKED,
+        ]);
 
         $sale->update([
             'buyer_id'             => $buyer->id,
             'negotiation_offer_id' => $offer?->id,
+            'booking_id'           => $booking->id,
             'agreed_price'         => $price,
+            'seller_fee_rate'      => $sellerRate,
+            'buyer_fee_rate'       => $buyerRate,
+            'platform_fee_rate'    => $platformRate,
             'seller_fee'           => $fees['seller_fee'],
             'buyer_fee'            => $fees['buyer_fee'],
+            'platform_fee'         => $fees['platform_fee'],
             'visit_code'           => $trial?->code,
             'visit_used_at'        => $trial?->used_at,
             'status'               => SubscriptionSaleStatusEnum::RESERVED,
@@ -229,6 +270,7 @@ class SubscriptionSaleService
             'price'       => (int) $price,
             'buyer_total' => (int) $fees['buyer_total'],
             'seller_net'  => (int) $fees['seller_net'],
+            'code'        => $booking->code,
         ];
         // a listing can be reserved again after the gym stopped a sale: one notice per reservation
         $opts = ['subject' => $sale, 'suffix' => (string) ($offer?->id ?? $buyer->id), 'collapse' => 'listing-' . $sale->id,
@@ -236,6 +278,89 @@ class SubscriptionSaleService
         Notifier::users($sale->seller, 'listing_reserved', $params, $opts);
         Notifier::users($buyer, 'listing_reserved_buyer', $params, $opts);
         Notifier::gym($sale->gym, 'resale_reserved', $params, $opts + ['id' => $request->id]);
+
+        return $booking;
+    }
+
+    /**
+     * Reception confirmed the buyer's cash on the activation booking (the platform fee was taken
+     * with it): the sale is paid, waiting for the buyer to approve the amount.
+     */
+    public function cashConfirmed(Booking $booking): void
+    {
+        $sale = SubscriptionSale::whereKey($booking->subscription_sale_id)->lockForUpdate()->first();
+        if ($sale && $sale->status === SubscriptionSaleStatusEnum::RESERVED) {
+            $sale->update(['status' => SubscriptionSaleStatusEnum::PAID, 'gym_confirmed_at' => now(),
+                'visit_used_at' => $sale->visit_used_at ?? now()]);
+        }
+    }
+
+    /**
+     * The buyer approved the amount: the plan moves to the buyer (same dates, same freeze state)
+     * and the seller is told to collect their money at the gym, which then marks Seller paid.
+     */
+    public function transfer(Booking $booking): void
+    {
+        $sale = SubscriptionSale::with(['gym', 'subscription', 'buyer', 'seller'])->whereKey($booking->subscription_sale_id)->lockForUpdate()->first();
+        if (! $sale || $sale->status !== SubscriptionSaleStatusEnum::PAID) {
+            throw new BusinessException(__('This sale was already handled.'));
+        }
+
+        $original = $this->moveToBuyer($sale);
+        $sale->update(['status' => SubscriptionSaleStatusEnum::COMPLETED, 'buyer_confirmed_at' => now(), 'transferred_at' => now()]);
+
+        $opts = ['subject' => $sale, 'suffix' => (string) ($sale->negotiation_offer_id ?? $sale->buyer_id), 'collapse' => 'listing-' . $sale->id,
+            'data' => ['listing_id' => $sale->id]];
+        $params = ['plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym),
+            'price' => (int) round((float) $sale->agreed_price), 'until' => Notifier::date($original->ends_at),
+            'seller_net' => (int) round($sale->sellerNet())];
+        Notifier::users($sale->buyer, 'resale_activated', $params, $opts);
+        Notifier::users($sale->seller, 'resale_seller_payout', $params, $opts);
+    }
+
+    /**
+     * The gym handed the seller their money (price − seller fee): the sale is closed.
+     */
+    public function markSellerPaid(SubscriptionSale $sale, User $by): int
+    {
+        return DB::transaction(function () use ($sale, $by) {
+            $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->whereKey($sale->id)->lockForUpdate()->first();
+            if ($sale->status === SubscriptionSaleStatusEnum::PAID) {
+                throw new BusinessException(__('Waiting for the buyer to approve the amount.'));
+            }
+            if ($sale->status !== SubscriptionSaleStatusEnum::COMPLETED || $sale->seller_paid_at) {
+                throw new BusinessException(__('This request was already handled.'));
+            }
+
+            $sale->update(['seller_paid_at' => now(), 'seller_confirmed_at' => now()]);
+            $this->requests->close($sale, GymRequestStatusEnum::CONFIRMED, $by);
+
+            Notifier::users($sale->seller, 'resale_completed_seller', [
+                'plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym),
+                'price' => (int) round((float) $sale->agreed_price),
+            ], ['subject' => $sale, 'suffix' => 'paid', 'collapse' => 'listing-' . $sale->id, 'data' => ['listing_id' => $sale->id]]);
+
+            return (int) round($sale->sellerNet());
+        });
+    }
+
+    /**
+     * The buyer cancelled the activation booking before paying: the listing goes back to the market.
+     */
+    public function buyerCancelled(Booking $booking): void
+    {
+        $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->whereKey($booking->subscription_sale_id)->lockForUpdate()->first();
+        if (! $sale || $sale->status !== SubscriptionSaleStatusEnum::RESERVED || $sale->booking_id !== $booking->id) {
+            return;
+        }
+        $attempt = $sale->negotiation_offer_id ?? $sale->buyer_id;
+        $this->releaseOffer($sale);
+        $this->relist($sale);
+        $this->requests->close($sale, GymRequestStatusEnum::REJECTED);
+
+        $params = ['plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym)];
+        Notifier::users($sale->seller, 'resale_cancelled_seller', $params,
+            ['subject' => $sale, 'suffix' => (string) $attempt, 'collapse' => 'listing-' . $sale->id, 'data' => ['listing_id' => $sale->id]]);
     }
 
     /**
@@ -270,6 +395,9 @@ class SubscriptionSaleService
             if (! in_array($sale->status, [SubscriptionSaleStatusEnum::RESERVED, SubscriptionSaleStatusEnum::PAID], true)) {
                 throw new BusinessException(__('This request was already handled.'));
             }
+            if ($sale->isBookingStyle()) {
+                throw BusinessException::field('type', __("This sale is confirmed like a booking — check the buyer's code at reception."));
+            }
 
             $step = $this->currentStep($sale);
             $sale->{self::STEP_COLUMNS[$step]} = now();
@@ -297,28 +425,12 @@ class SubscriptionSaleService
                 return ['sale' => $sale, 'completed' => false, 'admin_share' => 0];
             }
 
+            // a sale on the old steps: GODGY's cut was the buyer fee
             $adminShare = (int) round((float) $sale->buyer_fee);
             $this->wallet->deductCommission($sale->gym, $adminShare, $sale,
                 __('Resale fees — :name', ['name' => $sale->buyer?->name]), WalletTransactionTypeEnum::SALE, true);
 
-            $original = Subscription::whereKey($sale->subscription_id)->lockForUpdate()->first();
-            Subscription::create([
-                'trainee_id'           => $sale->buyer_id,
-                'gym_id'               => $original->gym_id,
-                'subscription_plan_id' => $original->subscription_plan_id,
-                'parent_id'            => $original->id,
-                'type'                 => $original->type,
-                'duration_days'        => $original->duration_days,
-                'tier'                 => $original->tier,
-                'window_starts_at'     => $original->window_starts_at,
-                'window_ends_at'       => $original->window_ends_at,
-                'price'                => $sale->agreed_price,
-                'status'               => SubscriptionStatusEnum::ACTIVE,
-                'starts_at'            => $original->starts_at,
-                'ends_at'              => $original->ends_at,
-                'freeze_used'          => $original->freeze_used,
-            ]);
-            $original->update(['status' => SubscriptionStatusEnum::SOLD]);
+            $original = $this->moveToBuyer($sale);
 
             $sale->update(['status' => SubscriptionSaleStatusEnum::COMPLETED, 'seller_confirmed_at' => now()]);
             $this->requests->close($sale, GymRequestStatusEnum::CONFIRMED, $by);
@@ -342,18 +454,18 @@ class SubscriptionSaleService
             throw new BusinessException(__('This request was already handled.'));
         }
 
-        $sale->loadMissing(['buyer', 'seller', 'gym', 'subscription']);
+        if ($sale->isBookingStyle() && $sale->status !== SubscriptionSaleStatusEnum::RESERVED) {
+            throw new BusinessException(__('The buyer already paid — this sale can no longer be stopped here.'));
+        }
+
+        $sale->loadMissing(['buyer', 'seller', 'gym', 'subscription', 'booking']);
         $buyer   = $sale->buyer;
         $step    = $this->currentStep($sale);
         $paid    = $sale->gym_confirmed_at !== null;   // the buyer's cash already moved
         $attempt = $sale->negotiation_offer_id ?? $sale->buyer_id;
 
         $this->releaseOffer($sale);
-        $sale->update([
-            'buyer_id' => null, 'negotiation_offer_id' => null, 'agreed_price' => null, 'seller_fee' => 0, 'buyer_fee' => 0,
-            'visit_code' => null, 'visit_used_at' => null, 'gym_confirmed_at' => null, 'buyer_confirmed_at' => null,
-            'seller_paid_at' => null, 'transferred_at' => null, 'status' => SubscriptionSaleStatusEnum::LISTED,
-        ]);
+        $this->relist($sale);
 
         // one notice per reservation that was stopped (the listing may be reserved again later)
         $params = ['plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym)];
@@ -367,20 +479,72 @@ class SubscriptionSaleService
         }
     }
 
-    public function fees(float $price, ?float $sellerRate = null, ?float $buyerRate = null): array
+    /**
+     * The money of a sale at [price]: what the buyer pays, what the seller gets, the gym's share
+     * (both fees, collected in cash) and GODGY's platform fee (from the gym's package).
+     */
+    public function fees(float $price, ?float $sellerRate = null, ?float $buyerRate = null, ?float $platformRate = null): array
     {
-        $sellerRate = $sellerRate ?? (float) $this->settings->get('sale_seller_fee_rate');
-        $buyerRate  = $buyerRate ?? (float) $this->settings->get('sale_buyer_fee_rate');
-        $sellerFee  = round($price * $sellerRate / 100);
-        $buyerFee   = round($price * $buyerRate / 100);
+        $sellerRate   = $sellerRate ?? (float) $this->settings->get('sale_seller_fee_rate');
+        $buyerRate    = $buyerRate ?? (float) $this->settings->get('sale_buyer_fee_rate');
+        $platformRate = $platformRate ?? (float) $this->settings->get('sale_platform_rate');
+        $sellerFee    = round($price * $sellerRate / 100);
+        $buyerFee     = round($price * $buyerRate / 100);
 
         return [
-            'price'       => $price,
-            'seller_fee'  => $sellerFee,
-            'buyer_fee'   => $buyerFee,
-            'buyer_total' => $price + $buyerFee,
-            'seller_net'  => $price - $sellerFee,
+            'price'        => $price,
+            'seller_fee'   => $sellerFee,
+            'buyer_fee'    => $buyerFee,
+            'buyer_total'  => $price + $buyerFee,
+            'seller_net'   => $price - $sellerFee,
+            'gym_share'    => $sellerFee + $buyerFee,
+            'platform_fee' => round($price * $platformRate / 100),
         ];
+    }
+
+    /** The plan moves to the buyer (a new row, same dates and freeze state); the seller's is sold. */
+    private function moveToBuyer(SubscriptionSale $sale): Subscription
+    {
+        $original = Subscription::whereKey($sale->subscription_id)->lockForUpdate()->first();
+        Subscription::create([
+            'trainee_id'           => $sale->buyer_id,
+            'gym_id'               => $original->gym_id,
+            'subscription_plan_id' => $original->subscription_plan_id,
+            'parent_id'            => $original->id,
+            'type'                 => $original->type,
+            'duration_days'        => $original->duration_days,
+            'tier'                 => $original->tier,
+            'window_starts_at'     => $original->window_starts_at,
+            'window_ends_at'       => $original->window_ends_at,
+            'price'                => $sale->agreed_price,
+            'status'               => SubscriptionStatusEnum::ACTIVE,
+            'starts_at'            => $original->starts_at,
+            'ends_at'              => $original->ends_at,
+            'freeze_used'          => $original->freeze_used,
+        ]);
+        $original->update(['status' => SubscriptionStatusEnum::SOLD]);
+
+        return $original;
+    }
+
+    /** Back on the market: the reservation and its activation booking are dropped. */
+    private function relist(SubscriptionSale $sale): void
+    {
+        $this->cancelBooking($sale);
+        $sale->update([
+            'buyer_id' => null, 'negotiation_offer_id' => null, 'booking_id' => null, 'agreed_price' => null,
+            'seller_fee' => 0, 'buyer_fee' => 0, 'platform_fee' => 0,
+            'visit_code' => null, 'visit_used_at' => null, 'gym_confirmed_at' => null, 'buyer_confirmed_at' => null,
+            'seller_paid_at' => null, 'transferred_at' => null, 'status' => SubscriptionSaleStatusEnum::LISTED,
+        ]);
+    }
+
+    private function cancelBooking(SubscriptionSale $sale): void
+    {
+        if ($sale->booking_id) {
+            Booking::whereKey($sale->booking_id)->where('status', BookingStatusEnum::BOOKED)
+                ->update(['status' => BookingStatusEnum::CANCELLED, 'cancelled_at' => now()]);
+        }
     }
 
     private function releaseOffer(SubscriptionSale $sale): void

@@ -152,7 +152,7 @@ class DashboardPagesTest extends TestCase
         // commissions page saves rates and fees
         $this->actingAs($admin)->put('/admin/settings/commissions', [
             'rates' => [$service->id => 12.5],
-            'freeze_fee_rate' => 30, 'freeze_platform_share' => 30, 'sale_seller_fee_rate' => 4, 'sale_buyer_fee_rate' => 6,
+            'freeze_fee_rate' => 30, 'freeze_platform_share' => 30, 'sale_seller_fee_rate' => 4, 'sale_buyer_fee_rate' => 6, 'sale_platform_rate' => 4,
             'low_balance_threshold' => 150, 'low_balance_repeat_hours' => 12, 'owner_signup_credit' => 300, 'marketing_fee' => 0, 'offer_publishing_fee' => 30,
             'marketing_paid' => 0,
         ])->assertRedirect('/admin/settings/commissions')->assertSessionHasNoErrors();

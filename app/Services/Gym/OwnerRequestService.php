@@ -7,6 +7,7 @@ use App\Enums\FreezeStatusEnum;
 use App\Enums\GymRequestStatusEnum;
 use App\Enums\GymRequestTypeEnum;
 use App\Enums\StaffPermissionEnum;
+use App\Enums\SubscriptionSaleStatusEnum;
 use App\Enums\SubscriptionStatusEnum;
 use App\Enums\WalletTransactionTypeEnum;
 use App\Exceptions\BusinessException;
@@ -36,7 +37,9 @@ use Illuminate\Support\Facades\DB;
  *  - booking: a waiting booking, confirmed with the trainee's code (same effect as reception's confirm)
  *  - membership: a trainee asking to join; no money moves
  *  - freeze / subscription: wait for the gym to collect the cash
- *  - resale: walked through its handover steps (advance)
+ *  - resale: confirmed like a booking — confirm with the buyer's code takes the cash (platform fee
+ *    from the package), the buyer approves and the plan moves; confirm again marks Seller paid.
+ *    A sale reserved before 2026-12-20 walks the old handover steps (advance)
  * A handled request answers 404 on GET and 409 on every write.
  */
 class OwnerRequestService
@@ -97,7 +100,7 @@ class OwnerRequestService
         $item = $request->requestable;
 
         return match (true) {
-            $request->type === GymRequestTypeEnum::RESALE => throw BusinessException::field('type', __('A sale needs no approval — walk it through its handover steps.')),
+            $request->type === GymRequestTypeEnum::RESALE => $this->confirmResale($item, $request, $user, $code),
             $request->type === GymRequestTypeEnum::UNFREEZE => $this->confirmUnfreeze($item, $user),
             // freezes start on their own now; a legacy request has nothing left to confirm
             $request->type === GymRequestTypeEnum::FREEZE => throw new BusinessException(__('This request was already handled.')),
@@ -357,8 +360,23 @@ class OwnerRequestService
         $buyerPays = (int) round($price + (float) $sale->buyer_fee);
         $sellerGets = (int) round($price - (float) $sale->seller_fee);
         $step      = $this->sales->currentStep($sale);
+        $booking   = $sale->isBookingStyle();
 
         return [
+            // booking: confirmed with the buyer's code like a booking; steps: a sale on the old handover
+            'flow'             => $booking ? 'booking' : 'steps',
+            // booking flow: awaiting_cash → awaiting_buyer (approves the amount) → awaiting_seller_payout
+            'stage'            => ! $booking ? null : match ($sale->status) {
+                SubscriptionSaleStatusEnum::RESERVED => 'awaiting_cash',
+                SubscriptionSaleStatusEnum::PAID     => 'awaiting_buyer',
+                default                              => 'awaiting_seller_payout',
+            },
+            'price'            => (int) round($price),
+            'buyer_fee'        => (int) round((float) $sale->buyer_fee),
+            'seller_fee'       => (int) round((float) $sale->seller_fee),
+            'gym_share'        => (int) round((float) $sale->buyer_fee + (float) $sale->seller_fee),
+            'platform_fee'     => (int) round((float) $sale->platform_fee),
+            'platform_rate'    => round((float) $sale->platform_fee_rate / 100, 4),
             'buyer_name'       => (string) $sale->buyer?->name,
             'seller_name'      => (string) $sale->seller?->name,
             'plan_summary'     => $sale->subscription->type->label() . ' · ' . $sale->subscription->tier->label(),
@@ -373,8 +391,26 @@ class OwnerRequestService
             'buyer_fee_rate'   => round((float) $sale->buyer_fee_rate / 100, 4),
             'seller_fee_rate'  => round((float) $sale->seller_fee_rate / 100, 4),
             'fees'             => $buyerPays - $sellerGets,
-            'admin_share'      => (int) round((float) $sale->buyer_fee),
+            // GODGY's cut from the package: the platform fee (the buyer fee on the old steps)
+            'admin_share'      => (int) round((float) ($booking ? $sale->platform_fee : $sale->buyer_fee)),
         ];
+    }
+
+    /**
+     * A booking-style sale: with the buyer's code, reception takes the cash (the platform fee leaves
+     * the package); once the buyer approved and the plan moved, confirming marks the seller paid.
+     */
+    private function confirmResale(SubscriptionSale $sale, GymRequest $request, User $user, ?string $code): string
+    {
+        if (! $sale->isBookingStyle()) {
+            throw BusinessException::field('type', __('A sale needs no approval — walk it through its handover steps.'));
+        }
+
+        return match ($sale->status) {
+            SubscriptionSaleStatusEnum::RESERVED => $this->confirmBooking($sale->booking, $request, $user, $code),
+            SubscriptionSaleStatusEnum::PAID     => throw new BusinessException(__('Waiting for the buyer to approve the amount.')),
+            default => __('Seller paid EGP :amount — sale closed.', ['amount' => $this->sales->markSellerPaid($sale, $user)]),
+        };
     }
 
     private function confirmUnfreeze(SubscriptionFreeze $freeze, User $user): string
