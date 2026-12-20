@@ -177,7 +177,7 @@ class PlatformFlowTest extends TestCase
         $this->getJson(self::API . "/gyms/{$gym->id}/services/{$this->dayPassId}/availability?date=2026-11-21")
             ->assertOk()->assertJsonPath('data.0.spots_left', 2);
         $this->getJson(self::API . '/gyms?equipment[]=pool&sort=rating')->assertOk()->assertJsonPath('data.total', 1)
-            ->assertJsonPath('data.data.0.from_price', 60);
+            ->assertJsonPath('data.data.0.from_price', 60)->assertJsonCount(1, 'data.data.0.photos');
 
         Sanctum::actingAs($this->owner);
         $this->getJson(self::API . '/owner/wallet')->assertJsonPath('data.balance', 1050)->assertJsonPath('data.package_total', 1050);

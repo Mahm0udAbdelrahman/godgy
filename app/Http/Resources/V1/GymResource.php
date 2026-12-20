@@ -30,6 +30,8 @@ class GymResource extends JsonResource
             'is_open_now'   => GymFacts::isOpenNow($this->resource),
             'is_favourite'  => in_array($this->id, $request->attributes->get('favourite_gym_ids', [])),
             'thumbnail'     => F::url($this->cover ?? $this->images()->value('path') ?? $this->logo),
+            // the card's cover opens a photo viewer when there's more than one
+            'photos'        => $this->images->map(fn ($i) => F::url($i->path))->filter()->values()->all(),
         ];
     }
 }

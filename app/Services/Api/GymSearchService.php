@@ -15,7 +15,7 @@ class GymSearchService
 {
     public function search(array $f, int $perPage)
     {
-        $query = Gym::visible()->with(['city', 'region', 'services' => fn ($q) => $q->available()->with('priceTiers')]);
+        $query = Gym::visible()->with(['city', 'region', 'images', 'services' => fn ($q) => $q->available()->with('priceTiers')]);
 
         $query->when($f['governorate_id'] ?? null, fn ($q, $v) => $q->where('city_id', $v))
             ->when($f['area_id'] ?? null, fn ($q, $v) => $q->where('region_id', $v))
