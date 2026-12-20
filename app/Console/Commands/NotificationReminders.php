@@ -57,9 +57,10 @@ class NotificationReminders extends Command
         $now   = GymFacts::now();
         $today = $now->toDateString();
 
-        // 60 min before the booked window starts
+        // 60 min before the booked window starts (visits; a plan has its own activation reminder)
         Booking::with(['gym', 'trainee', 'gymService.service', 'gymOffer'])
             ->where('status', BookingStatusEnum::BOOKED)
+            ->whereNull('subscription_id')
             ->whereDate('booking_date', $today)
             ->whereBetween('window_starts_at', [$now->format('H:i:s'), $now->copy()->addMinutes(60)->format('H:i:s')])
             ->each(fn (Booking $b) => Notifier::users($b->trainee, 'booking_reminder', [

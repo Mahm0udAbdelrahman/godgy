@@ -341,6 +341,51 @@ class PlatformFlowTest extends TestCase
         $this->assertEquals(32, (int) round($fresh->starts_at->diffInDays($fresh->ends_at)));
     }
 
+    /**
+     * Client change request 2026-12, step 2: a plan is bought on any day, in any of its windows
+     * (no today/tomorrow, window-ended or capacity rule), and waits for reception; a visit keeps
+     * today/tomorrow, and reception checks the date only.
+     */
+    public function test_plan_bought_any_day_visit_keeps_its_day_and_reception_checks_date_only(): void
+    {
+        $gym = $this->approvedGym();
+        // 12:30 in Cairo: the off-peak window (06:00-11:59) has ended today
+        Carbon::setTestNow(Carbon::parse('2026-11-21 10:30:00', 'UTC'));
+
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . '/bookings', ['gym_id' => $gym->id, 'service_id' => $this->dayPassId, 'window' => 'mid'])
+            ->assertStatus(422)->assertJsonValidationErrors('date');
+        $this->book($this->dayPassId, '2026-11-24', 'mid')->assertStatus(422)->assertJsonValidationErrors('date');
+        $this->book($this->dayPassId, '2026-11-21', 'off_peak')->assertStatus(422)->assertJsonValidationErrors('window');
+        $visit = $this->book($this->dayPassId, '2026-11-21', 'mid')->assertCreated()->json('data');
+
+        // the plan's windows always have room, whatever the date
+        $this->getJson(self::API . "/gyms/{$gym->id}/services/{$this->monthlyId}/availability")
+            ->assertOk()->assertJsonPath('data.0.spots_left', 999);
+        // any date sent is ignored: a plan is dated the day it is bought; an ended window is fine
+        $plan = $this->book($this->monthlyId, '2026-12-25', 'off_peak')->assertCreated()
+            ->assertJsonPath('data.date', '2026-11-21')->assertJsonPath('data.window', 'off_peak')->json('data');
+
+        // next day: the visit expired, the plan's purchase still waits for reception
+        Carbon::setTestNow(Carbon::parse('2026-11-23 08:00:00', 'UTC'));
+        $this->artisan('app:expire-operations')->assertSuccessful();
+        $this->assertSame('expired', \App\Models\Booking::find($visit['id'])->status->value);
+        $this->assertSame('booked', \App\Models\Booking::find($plan['id'])->status->value);
+
+        Sanctum::actingAs($this->owner);
+        $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.reference', 'BK-' . $plan['id'])
+            ->assertJsonPath('data.data.0.window', 'off_peak');
+
+        // reception: the date only, never the time of day (now is outside the off-peak window)
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $plan['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', true)->assertJsonPath('data.window', 'off_peak');
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $visit['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', false);
+        $this->postJson(self::API . "/owner/reception/{$plan['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 600])->assertOk();
+    }
+
     public function test_negotiation_accept_books_decline_and_max_attempts(): void
     {
         $gym = $this->approvedGym();

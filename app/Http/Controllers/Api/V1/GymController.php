@@ -96,7 +96,7 @@ class GymController extends Controller
 
     public function availability(Request $request, int $gym, int $service, BookingService $bookings)
     {
-        $request->validate(['date' => 'required|date_format:Y-m-d']);
+        $request->validate(['date' => 'nullable|date_format:Y-m-d']);   // a plan needs none
         $gym = $this->visibleGym($gym);
         $gymService = GymService::with('priceTiers')->available()->where('gym_id', $gym->id)->find($service)
             ?? throw BusinessException::notFound(__('Service not found.'));

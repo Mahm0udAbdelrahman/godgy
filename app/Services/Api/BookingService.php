@@ -82,10 +82,16 @@ class BookingService
 
     /**
      * WindowPrice[] of a service for a day, with spots_left (<= 0 = full).
+     * A plan is bought on any day and has no per-day capacity: its windows
+     * always have room, whatever the date.
      */
-    public function availability(GymService $service, string $date): array
+    public function availability(GymService $service, ?string $date): array
     {
-        $this->bookableDate($date);
+        if ($service->isSubscription()) {
+            return GymFacts::windows($service, 999, true);
+        }
+
+        $date  = $this->bookableDate($date)->toDateString();
         $spots = $service->max_attendance ? $service->max_attendance - $this->bookedOn($service, $date) : 999;
 
         return GymFacts::windows($service, max(0, $spots), true);
@@ -108,14 +114,16 @@ class BookingService
             $this->rules->assertAcceptsTrainees($gym);
             $this->rules->assertNotBlocked($gym, $trainee);
 
-            $date = $this->bookableDate($data['date']);
+            $plan = $service->isSubscription();
+            $date = $this->purchaseDate($service, $data['date'] ?? null);
             $tier = $service->tier($data['window']);
             if (! $tier) {
                 throw BusinessException::field('window', __('This window is not sold for this service.'));
             }
 
+            // Visits only: a plan's window is a daily slot for the whole plan, not today's
             $now = GymFacts::now();
-            if ($date->isSameDay($now) && $tier->starts_at <= $tier->ends_at && $tier->ends_at <= $now->format('H:i:s')) {
+            if (! $plan && $date->isSameDay($now) && $tier->starts_at <= $tier->ends_at && $tier->ends_at <= $now->format('H:i:s')) {
                 throw BusinessException::field('window', __('This window has already ended today — book it for tomorrow.'));
             }
 
@@ -129,7 +137,7 @@ class BookingService
                 throw new BusinessException(__('You already booked this service for that day.'));
             }
 
-            if ($service->max_attendance && $this->bookedOn($service, $date->toDateString()) >= $service->max_attendance) {
+            if (! $plan && $service->max_attendance && $this->bookedOn($service, $date->toDateString()) >= $service->max_attendance) {
                 throw new BusinessException(__('This window is full — pick another one.'));
             }
 
@@ -266,10 +274,24 @@ class BookingService
     }
 
     /**
+     * The booking's date: a plan is bought on any day, so it is the day of
+     * purchase (any `date` sent is ignored) and reception starts it on any
+     * later day; a visit is for today or tomorrow.
+     */
+    public function purchaseDate(GymService $service, ?string $date): Carbon
+    {
+        return $service->isSubscription() ? GymFacts::now()->startOfDay() : $this->bookableDate($date);
+    }
+
+    /**
      * Today or tomorrow in the gyms' time zone, else 422 on `date`.
      */
-    public function bookableDate(string $date): Carbon
+    public function bookableDate(?string $date): Carbon
     {
+        if ($date === null || $date === '') {
+            throw BusinessException::field('date', __('Pick today or tomorrow.'));
+        }
+
         $day   = Carbon::parse($date, GymFacts::tz())->startOfDay();
         $today = GymFacts::now()->startOfDay();
 

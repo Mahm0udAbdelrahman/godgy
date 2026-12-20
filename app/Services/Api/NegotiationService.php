@@ -54,7 +54,7 @@ class NegotiationService
                 throw new BusinessException(__("This service doesn't take offers."));
             }
 
-            $date = $this->bookings->bookableDate($data['date'])->toDateString();
+            $date = $this->bookings->purchaseDate($service, $data['date'] ?? null)->toDateString();
             if (! $service->tier($data['window'])) {
                 throw BusinessException::field('window', __('This window is not sold for this service.'));
             }

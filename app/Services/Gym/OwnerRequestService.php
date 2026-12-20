@@ -56,11 +56,13 @@ class OwnerRequestService
     {
         return GymRequest::with(['trainee.city', 'trainee.region', 'requestable'])->pending()
             ->where('gym_id', $gymId)
-            // a booking row stays only while nobody checked the booking in, for today or tomorrow
+            // a booking row stays only while nobody checked the booking in: a visit for today or
+            // tomorrow, a plan's purchase until reception starts it (it is bought on any day)
             ->where(fn ($q) => $q->where('type', '!=', GymRequestTypeEnum::BOOKING)
                 ->orWhereHasMorph('requestable', [Booking::class], fn ($b) => $b
                     ->whereIn('status', [BookingStatusEnum::BOOKED, BookingStatusEnum::CHECKED_IN])
-                    ->whereDate('booking_date', '>=', GymFacts::today())))
+                    ->where(fn ($d) => $d->whereNotNull('subscription_id')
+                        ->orWhereDate('booking_date', '>=', GymFacts::today()))))
             ->when($branchId, fn ($q, $v) => $q->where(fn ($b) => $b->where('branch_id', $v)->orWhereNull('branch_id')))
             ->when($type, fn ($q, $v) => $q->where('type', $v))
             ->latest()

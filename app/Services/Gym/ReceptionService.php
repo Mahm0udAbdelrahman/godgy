@@ -69,7 +69,10 @@ class ReceptionService
             in_array($booking->status, [BookingStatusEnum::CANCELLED, BookingStatusEnum::EXPIRED], true) => __('This booking was cancelled.'),
             in_array($booking->status, [BookingStatusEnum::CASH_CONFIRMED, BookingStatusEnum::COMPLETED, BookingStatusEnum::DISPUTED], true)
                 => __('Already used — entry confirmed at :time.', ['time' => $booking->cash_confirmed_at?->copy()->setTimezone(GymFacts::tz())->format('H:i') ?? '—']),
-            $booking->booking_date->toDateString() !== GymFacts::today()
+            // the date only, never the time of day; a plan bought earlier starts on any later day
+            $booking->subscription_id === null && $booking->booking_date->toDateString() !== GymFacts::today()
+                => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
+            $booking->subscription_id !== null && $booking->booking_date->toDateString() > GymFacts::today()
                 => __('This booking is for :date, not today.', ['date' => $booking->booking_date->toDateString()]),
             default => null,
         };
