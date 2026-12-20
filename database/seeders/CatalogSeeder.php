@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\ServiceCategoryEnum;
 use App\Models\EquipmentTemplate;
 use App\Models\Service;
 use App\Models\TopupPackage;
@@ -16,11 +17,9 @@ class CatalogSeeder extends Seeder
 {
     public function run(): void
     {
-        // [ar, en, commission %, kind]; the first entry of each kind is used when an owner adds a service of that kind
-        $services = [
+        // [ar, en, commission %, kind]. Visit section: one row per service, its own kind.
+        $visits = [
             ['حصة جيم (يوم)', 'Day pass', 10, 'day_pass'],
-            ['اشتراك شهري', 'Monthly subscription', 10, 'monthly'],
-            ['اشتراك ربع سنوي', 'Quarterly subscription', 8, 'quarterly'],
             ['مدرب خاص', 'Personal trainer', 12, 'personal_trainer'],
             ['خدمة إضافية', 'Add-on', 10, 'add_on'],
             ['حمام سباحة', 'Swimming pool', 10, 'add_on'],
@@ -31,8 +30,23 @@ class CatalogSeeder extends Seeder
             ['ملاكمة', 'Boxing', 10, 'add_on'],
             ['متابعة تغذية', 'Nutrition follow-up', 12, 'add_on'],
         ];
-        foreach ($services as $i => [$ar, $en, $rate, $kind]) {
-            Service::firstOrCreate(['name_en' => $en], ['name_ar' => $ar, 'commission_rate' => $rate, 'kind' => $kind, 'sort' => $i]);
+        // Subscription section: the same services again, each offered monthly or quarterly by the gym
+        $subscriptions = [
+            ['اشتراك شهري', 'Monthly subscription', 10, 'monthly'],
+            ['اشتراك ربع سنوي', 'Quarterly subscription', 8, 'quarterly'],
+            ['مدرب خاص', 'Personal trainer', 12, 'monthly'],
+            ['حمام سباحة', 'Swimming pool', 10, 'monthly'],
+            ['كروس فيت', 'CrossFit', 10, 'monthly'],
+            ['يوجا', 'Yoga', 10, 'monthly'],
+            ['ملاكمة', 'Boxing', 10, 'monthly'],
+        ];
+        foreach ([[ServiceCategoryEnum::VISIT, $visits], [ServiceCategoryEnum::SUBSCRIPTION, $subscriptions]] as [$category, $rows]) {
+            foreach ($rows as $i => [$ar, $en, $rate, $kind]) {
+                Service::firstOrCreate(
+                    ['name_en' => $en, 'category' => $category->value],
+                    ['name_ar' => $ar, 'commission_rate' => $rate, 'kind' => $kind, 'sort' => $i],
+                );
+            }
         }
 
         $equipment = [

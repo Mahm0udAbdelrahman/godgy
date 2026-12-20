@@ -889,5 +889,15 @@
     "The offer was updated.": "اتعدّل العرض.",
     "The offer was deleted.": "اتمسح العرض.",
     "This offer has ended — it can only be deleted.": "العرض ده خلص — ممكن تمسحه بس.",
-    "A new gym is waiting for review.": "فيه جيم جديد مستني المراجعة."
+    "A new gym is waiting for review.": "فيه جيم جديد مستني المراجعة.",
+    "Any time is only for subscriptions.": "فترة «أي وقت» للاشتراكات بس.",
+    "Price all four windows.": "حدد سعر الفترات الأربعة.",
+    "Any time must cost more than every other window (above :price).": "سعر «أي وقت» لازم يكون أعلى من كل الفترات (أكتر من :price).",
+    "Pick a service from the list.": "اختار خدمة من القائمة.",
+    "This service is already at your gym.": "الخدمة دي موجودة في الجيم بتاعك بالفعل.",
+    "Gyms can only offer services from this list. Subscription services are priced in four windows (peak, hype, chill and any time) and each gym offers them monthly or quarterly; visit services are priced in three windows. Add a service to both sections to offer it both ways.": "الجيمات تقدر تقدم الخدمات اللي في القائمة دي بس. خدمات الاشتراك بتتسعّر في أربع فترات (الذروة، الحماس، الرايقة، وأي وقت) وكل جيم بيقدمها شهري أو ربع سنوي، وخدمات الزيارة بتتسعّر في تلات فترات. ضيف الخدمة في القسمين عشان تتقدم بالطريقتين.",
+    "Catalog section": "قسم القائمة",
+    "Monthly or quarterly": "شهري أو ربع سنوي",
+    "Also add to visit services": "ضيفها كمان في خدمات الزيارة",
+    "Also add to subscription services": "ضيفها كمان في خدمات الاشتراك"
 }

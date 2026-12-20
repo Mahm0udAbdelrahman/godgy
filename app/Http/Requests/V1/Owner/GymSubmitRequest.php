@@ -3,16 +3,20 @@
 namespace App\Http\Requests\V1\Owner;
 
 use App\Enums\EquipmentEnum;
-use App\Enums\PriceTierEnum;
+use App\Enums\ServiceCategoryEnum;
 use App\Enums\ServiceKindEnum;
+use App\Models\Service;
+use App\Support\WindowRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
  * GymSubmission (contract §7.4). Errors use the app's keys:
- * services, services.<i>.name, services.<i>.windows, services.<i>.windows.<window>.price|max_attendance|to,
- * services.<i>.min_accepted_price.
+ * services, services.<i>.template, services.<i>.kind, services.<i>.windows,
+ * services.<i>.windows.<window>.price|max_attendance|to, services.<i>.min_accepted_price.
+ * Every service is an admin catalog row (`template` key): subscriptions price the four windows,
+ * other services the three timed ones, and `any_time` costs the most.
  */
 class GymSubmitRequest extends FormRequest
 {
@@ -40,23 +44,34 @@ class GymSubmitRequest extends FormRequest
                 return;
             }
 
+            $seen = [];
             foreach (array_values($services) as $i => $s) {
                 $p = "services.$i";
                 if (! is_array($s)) {
                     $v->errors()->add($p, __('Add at least one service.'));
                     continue;
                 }
-                if (trim((string) ($s['name'] ?? '')) === '') {
-                    $v->errors()->add("$p.name", __('Name the service.'));
+                $catalog = Service::where('key', (string) ($s['template'] ?? ''))->where('is_visible', true)->first();
+                if (! $catalog) {
+                    $v->errors()->add("$p.template", __('Pick a service from the list.'));
+                    continue;
                 }
-                if (! in_array($s['kind'] ?? null, ServiceKindEnum::values(), true)) {
+                $category = $catalog->category ?? ServiceCategoryEnum::forKind($catalog->kind);
+                $kindName = $s['kind'] ?? $catalog->kind->value;
+                if (! in_array($kindName, $category->kinds(), true)) {
                     $v->errors()->add("$p.kind", __('Pick the service type.'));
+                    continue;
                 }
+                $kind = ServiceKindEnum::from($kindName);
+                if (isset($seen["{$catalog->id}:{$kindName}"])) {
+                    $v->errors()->add("$p.template", __('This service is already at your gym.'));
+                    continue;
+                }
+                $seen["{$catalog->id}:{$kindName}"] = true;
 
                 $windows = collect(is_array($s['windows'] ?? null) ? $s['windows'] : []);
-                $names   = $windows->pluck('window')->filter()->unique();
-                if ($windows->count() !== 3 || $names->count() !== 3 || $names->diff(PriceTierEnum::values())->isNotEmpty()) {
-                    $v->errors()->add("$p.windows", __('Price all three windows.'));
+                WindowRules::check($v, "$p.", $kind, $windows, true);
+                if ($v->errors()->has("$p.windows")) {
                     continue;
                 }
 

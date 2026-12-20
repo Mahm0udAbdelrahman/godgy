@@ -19,10 +19,13 @@ The Laravel backend under `/api/v1` follows the Flutter contract `LARAVEL_API_CO
 
 | Question | Decision |
 |---|---|
-| Submit replaces the service list (new ids)? | No. Sent services are matched to existing ones by template + name, so ids that bookings, plans and offers reference stay valid. Existing services that were not sent are **paused** (`is_active = false`), never deleted. |
+| Submit replaces the service list (new ids)? | No. Sent services are matched to existing ones by template + kind, so ids that bookings, plans and offers reference stay valid. Existing services that were not sent are **paused** (`is_active = false`), never deleted. |
 | Staff added with a permission list vs the role default | The form's `permissions` win when sent. When the key is absent, the gym's saved role default is used. Default reception role = `confirm_entry_cash` + `confirm_freeze_resale`. |
 | Marketing ad `category` | Optional. Defaults to `other` (the app never sends it today). |
 | Photo limits | Up to 12 per gym; jpeg/png/webp up to 8 MB each. |
+| Can a gym name its own service? (2026-12-20) | No. Every gym service is an admin catalog row: `template` (the row's `key`) is required on `POST /owner/gyms/{gym}/services` and on each submitted service, and fixed afterwards; `name` is ignored and the catalog names the service in the reader's language. One gym offers a row once per kind (`422` on `template`). Names owners typed before are kept in `gym_services.legacy_name` for the admin only. |
+| Catalog sections (2026-12-20) | `services.category` = `subscription` or `visit`. A subscription row is offered as `monthly` or `quarterly` (`kind`, default the row's); a visit row keeps its own kind. One service is added to both sections as two rows (the admin form's "also add to the other section"). `GET /owner/service-templates` returns `category`, `kinds` and `window_kinds` per row; `ServicePricing` returns `template`, `category` and `window_kinds`. |
+| Windows (2026-12-20) | `peak`, `mid` (فترة الحماس), `off_peak` and `any_time` (أي وقت). Subscriptions are priced in all four, other services in the three timed ones (`any_time` on a visit = `422` on `windows.any_time.price`). `any_time` must cost more than every other window of the service. It has times like the others (default the opening hours), may overlap the timed windows and may cross midnight. Submission needs every window of the kind (4 for plans, 3 otherwise). |
 
 ## Reception and money (§8.4, §9)
 

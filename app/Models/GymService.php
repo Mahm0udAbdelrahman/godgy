@@ -17,7 +17,7 @@ class GymService extends Model
     protected $table = 'gym_services';
 
     protected $fillable = [
-        'gym_id', 'service_id', 'kind', 'name', 'duration_days', 'description', 'max_attendance', 'discount_percent',
+        'gym_id', 'service_id', 'kind', 'name', 'legacy_name', 'duration_days', 'description', 'max_attendance', 'discount_percent',
         'is_active', 'negotiation_enabled', 'min_accepted_price',
     ];
 

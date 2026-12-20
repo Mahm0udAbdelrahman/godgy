@@ -87,11 +87,11 @@ class PlatformFlowTest extends TestCase
 
         $this->postJson(self::API . "/owner/gyms/{$gym['id']}/submit", ['services' => []])->assertStatus(422)->assertJsonValidationErrors('services');
         $this->postJson(self::API . "/owner/gyms/{$gym['id']}/submit", ['services' => [[
-            'template' => null, 'name' => 'Gym session', 'kind' => 'day_pass', 'windows' => $this->windows(150, 120, 90, 40),
+            'template' => 'crossfit', 'kind' => 'add_on', 'windows' => $this->windows(150, 120, 90, 40),
             'negotiation_enabled' => true, 'min_accepted_price' => 100,
         ]]])->assertStatus(422)->assertJsonValidationErrors('services.0.min_accepted_price');
         $this->postJson(self::API . "/owner/gyms/{$gym['id']}/submit", ['services' => [[
-            'template' => null, 'name' => 'Gym session', 'kind' => 'day_pass', 'windows' => $this->windows(150, 120, 90, 40),
+            'template' => 'crossfit', 'kind' => 'add_on', 'windows' => $this->windows(150, 120, 90, 40),
             'negotiation_enabled' => false, 'min_accepted_price' => null,
         ]]])->assertOk()->assertJsonPath('data.approval_status', 'pending_review')->assertJsonCount(1, 'data.services');
 
@@ -99,12 +99,12 @@ class PlatformFlowTest extends TestCase
         $this->gym = Gym::find($gym['id']);
 
         $this->dayPassId = $this->postJson(self::API . "/owner/gyms/{$gym['id']}/services", [
-            'name' => 'Day pass', 'kind' => 'day_pass', 'daily_capacity' => 2, 'negotiation_enabled' => true, 'min_accepted_price' => 50,
+            'template' => 'day_pass', 'daily_capacity' => 2, 'negotiation_enabled' => true, 'min_accepted_price' => 50,
             'windows' => $this->windows(100, 80, 60),
         ])->assertCreated()->assertJsonPath('data.windows.0.window', 'peak')->assertJsonPath('data.min_accepted_price', 50)->json('data.id');
 
         $this->monthlyId = $this->postJson(self::API . "/owner/gyms/{$gym['id']}/services", [
-            'name' => 'Monthly plan', 'kind' => 'monthly', 'duration_days' => 30, 'daily_capacity' => 50, 'windows' => $this->windows(900, 750, 600),
+            'template' => 'monthly_subscription', 'kind' => 'monthly', 'duration_days' => 30, 'daily_capacity' => 50, 'windows' => $this->windows(900, 750, 600),
         ])->assertCreated()->assertJsonPath('data.duration_days', 30)->json('data.id');
 
         $branchId = $gym['branches'][0]['id'];
@@ -456,7 +456,7 @@ class PlatformFlowTest extends TestCase
         $gym = $this->approvedGym();
 
         Sanctum::actingAs($this->reception);
-        $this->postJson(self::API . "/owner/gyms/{$gym->id}/services", ['name' => 'x', 'kind' => 'add_on', 'daily_capacity' => 1, 'windows' => $this->windows(3, 2, 1)])
+        $this->postJson(self::API . "/owner/gyms/{$gym->id}/services", ['template' => 'sauna', 'daily_capacity' => 1, 'windows' => $this->windows(3, 2, 1)])
             ->assertForbidden()->assertJsonPath('message', "You don't have permission for this.");
         $this->putJson(self::API . "/owner/gyms/{$gym->id}", ['name' => 'Hacked'])->assertForbidden();
         $this->getJson(self::API . "/owner/gyms/{$gym->id}/staff")->assertForbidden();
@@ -503,7 +503,7 @@ class PlatformFlowTest extends TestCase
         $gym = $this->approvedGym();
         app(SettingService::class)->set(['offer_day_rate_2' => 45, 'marketing_paid' => true, 'marketing_ad_day_rate_2' => 45]);
         Sanctum::actingAs($this->owner);
-        $sauna = $this->postJson(self::API . "/owner/gyms/{$gym->id}/services", ['name' => 'Sauna', 'kind' => 'add_on', 'daily_capacity' => 5, 'windows' => $this->windows(150, 120, 100)])->json('data.id');
+        $sauna = $this->postJson(self::API . "/owner/gyms/{$gym->id}/services", ['template' => 'sauna', 'daily_capacity' => 5, 'windows' => $this->windows(150, 120, 100)])->json('data.id');
 
         $this->getJson(self::API . '/app-configs')->assertJsonPath('data.offer_day_rates', ['2' => 45])
             ->assertJsonPath('data.marketing_ad_day_rates', ['2' => 45])->assertJsonPath('data.offer_publish_fee', 30);

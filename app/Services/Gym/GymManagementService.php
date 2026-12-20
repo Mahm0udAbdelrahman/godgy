@@ -122,26 +122,26 @@ class GymManagementService
         return $gym;
     }
 
+    /**
+     * A submitted service: always an admin catalog row (validated by GymSubmitRequest), one per
+     * row and kind, named by the catalog.
+     */
     private function upsertService(Gym $gym, array $setup): GymService
     {
-        $kind    = ServiceKindEnum::from($setup['kind']);
-        $catalog = ($setup['template'] ?? null) ? Service::where('key', $setup['template'])->first() : null;
-        $catalog ??= Service::where('kind', $kind)->where('is_visible', true)->orderBy('sort')->first()
-            ?? Service::where('is_visible', true)->orderBy('sort')->first();
+        $catalog = Service::where('key', (string) ($setup['template'] ?? ''))->first();
         if (! $catalog) {
-            throw BusinessException::field('services', __('This service type is not available.'));
+            throw BusinessException::field('services', __('Pick a service from the list.'));
         }
-
-        $name    = trim($setup['name']);
+        $kind    = ServiceKindEnum::from($setup['kind'] ?? $catalog->kind->value);
         $windows = collect($setup['windows']);
 
-        $service = $gym->services()->where('service_id', $catalog->id)->where('name', $name)->first()
+        $service = $gym->services()->where('service_id', $catalog->id)->where('kind', $kind->value)->first()
             ?? new GymService(['gym_id' => $gym->id]);
 
         $service->fill([
             'service_id'          => $catalog->id,
             'kind'                => $kind,
-            'name'                => $name,
+            'name'                => null,
             'duration_days'       => $kind->defaultDurationDays(),
             'description'         => $setup['description'] ?? $service->description,
             'max_attendance'      => (int) $windows->max('max_attendance'),
