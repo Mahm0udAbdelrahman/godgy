@@ -45,7 +45,7 @@ class RatingService
             'target'      => 'gym',
             'stars'       => $data['stars'],
             'tags'        => array_values(array_intersect($data['tags'] ?? [], \App\Enums\ReviewTagEnum::values())),
-            'comment'     => $data['comment'] ?? null,
+            'comment'     => self::comment($data['comment'] ?? null),
         ]);
 
         $this->refreshGymAverage($booking->gym);
@@ -85,7 +85,7 @@ class RatingService
             'target'      => 'trainee',
             'stars'       => $data['stars'],
             'tags'        => $data['tags'] ?? [],
-            'comment'     => $data['comment'] ?? null,
+            'comment'     => self::comment($data['comment'] ?? null),
         ]);
     }
 
@@ -106,5 +106,13 @@ class RatingService
             'rating_avg'   => round((float) $ratings->avg('stars'), 2),
             'rating_count' => $ratings->count(),
         ]);
+    }
+
+    /** Stars are the only required part: a blank comment is stored as null, never as an empty bubble. */
+    public static function comment(?string $comment): ?string
+    {
+        $comment = trim((string) $comment);
+
+        return $comment === '' ? null : $comment;
     }
 }

@@ -68,6 +68,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/gyms', [V1\GymController::class, 'index']);
         Route::get('/gyms/{gym}', [V1\GymController::class, 'show'])->whereNumber('gym');
         Route::get('/gyms/{gym}/reviews', [V1\GymController::class, 'reviews'])->whereNumber('gym');
+        Route::get('/gyms/{gym}/reviews/summary', [V1\GymController::class, 'reviewsSummary'])->whereNumber('gym');
         Route::get('/offers', [V1\GymController::class, 'offers']);
     });
 

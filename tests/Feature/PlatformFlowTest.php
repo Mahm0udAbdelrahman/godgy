@@ -243,9 +243,19 @@ class PlatformFlowTest extends TestCase
             ->assertJsonPath('data.recent_operations.0.type', 'entry');
 
         Sanctum::actingAs($this->trainee);
-        $this->postJson(self::API . "/bookings/{$booking['id']}/review", ['stars' => 5, 'tags' => ['cleanliness']])->assertCreated()->assertJsonPath('data.stars', 5);
+        // stars are the only required part; a blank comment is stored as null
+        $this->postJson(self::API . "/bookings/{$booking['id']}/review", ['tags' => ['cleanliness']])->assertStatus(422)->assertJsonValidationErrors('stars');
+        $this->postJson(self::API . "/bookings/{$booking['id']}/review", ['stars' => 5, 'tags' => ['cleanliness'], 'comment' => '   '])->assertCreated()->assertJsonPath('data.stars', 5);
         $this->postJson(self::API . "/bookings/{$booking['id']}/review", ['stars' => 5])->assertStatus(409);
-        $this->getJson(self::API . "/gyms/{$gym->id}/reviews")->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.author_name', 'Trainee P.');
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews")->assertOk()->assertJsonPath('data.total', 1)->assertJsonPath('data.data.0.author_name', 'Trainee P.')
+            ->assertJsonPath('data.data.0.comment', null)->assertJsonMissingPath('data.data.0.service_name');
+        // public summary and filters (client change request 2026-12, step 9b)
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews/summary")->assertOk()->assertJsonPath('data.average', 5)
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.distribution.5', 1)->assertJsonPath('data.distribution.1', 0);
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews?stars=4")->assertJsonPath('data.total', 0);
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews?stars=5")->assertJsonPath('data.total', 1);
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews?with_comment=1")->assertJsonPath('data.total', 0);
+        $this->getJson(self::API . "/gyms/{$gym->id}/reviews?stars=9")->assertStatus(422);
 
         Sanctum::actingAs($this->owner);
         $this->getJson(self::API . "/owner/gyms/{$gym->id}/reviews/summary")->assertJsonPath('data.total', 1)->assertJsonPath('data.distribution.5', 1);
