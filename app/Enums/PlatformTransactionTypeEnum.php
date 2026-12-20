@@ -21,6 +21,11 @@ enum PlatformTransactionTypeEnum: string
      */
     public function label(): string
     {
-        return __('enums.' . $this->value);
+        return match ($this) {
+            // revenue lines: the fees, not the operation
+            self::FREEZE => __('Freeze fees'),
+            self::SALE   => __('Resale fees'),
+            default      => __('enums.' . $this->value),
+        };
     }
 }

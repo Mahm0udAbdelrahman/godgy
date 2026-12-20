@@ -39,6 +39,8 @@ class DashboardPagesTest extends TestCase
             '/admin/send_notifications/create', '/admin/notifications', '/admin/users', '/admin/trainees', '/admin/gyms', '/admin/roles',
             '/admin/settings/commissions', '/admin/switches', '/admin/bookings', "/admin/gym-requests?status=approved&gym={$gymId}",
             '/admin/topups?status=approved', '/admin/tickets?status=closed', '/admin/gym-requests?search=a', '/admin/profile',
+            '/admin/plans/subscriptions', '/admin/plans/freezes', '/admin/plans/resales',
+            '/admin/plans/subscriptions?status=active&q=a', '/admin/plans/freezes?fee_status=owed', '/admin/plans/resales?status=listed',
         ];
 
         // Routes are registered without the locale prefix in tests (it is resolved from the URL at boot)
@@ -159,5 +161,69 @@ class DashboardPagesTest extends TestCase
         $this->assertEquals(12.5, (float) $service->fresh()->commission_rate);
         $this->assertEquals(6.0, app(\App\Services\SettingService::class)->get('sale_buyer_fee_rate'));
         $this->assertEquals(300.0, app(\App\Services\SettingService::class)->get('owner_signup_credit'));
+    }
+
+    /**
+     * Client change request 2026-12, step 11: the plans pages list subscriptions (check-in days),
+     * freezes (fee owed / paid) and resales (fees, platform fee); the Commissions page groups the
+     * freeze, resale and renewal settings and the generic page leaves them alone; revenue has
+     * freeze and sale lines, old rows re-labelled.
+     */
+    public function test_plans_pages_commission_groups_and_revenue_lines(): void
+    {
+        $this->seed([PermissionSeeder::class, AdminSeeder::class, LocationSeeder::class, CatalogSeeder::class, DemoSeeder::class]);
+        $this->seed(\Database\Seeders\GodgyDemoSeeder::class);
+        $admin = User::where('email', env('ADMIN_EMAIL', 'admin@admin.com'))->first();
+        $this->withoutMiddleware([
+            \Mcamara\LaravelLocalization\Middleware\LocaleSessionRedirect::class,
+            \Mcamara\LaravelLocalization\Middleware\LaravelLocalizationRedirectFilter::class,
+        ]);
+
+        $plan = \App\Models\Subscription::whereHas('freezes')->first();
+        $this->actingAs($admin)->get('/admin/plans/subscriptions')->assertOk()->assertSee($plan->trainee->name);
+        $this->actingAs($admin)->get('/admin/plans/freezes?fee_status=owed')->assertOk()
+            ->assertSee(__('Unfreeze waiting for the gym'));
+        $sale = \App\Models\SubscriptionSale::whereNotNull('booking_id')->first();
+        $this->actingAs($admin)->get('/admin/plans/resales?status=reserved')->assertOk()->assertSee($sale->buyer->name)
+            ->assertSee(egp($sale->platform_fee));
+        $this->actingAs(User::where('type', UserTypeEnum::TRAINEE)->first())->get('/admin/plans/resales')->assertForbidden();
+
+        // Commissions: freeze, resale and renewal groups, validated
+        $this->actingAs($admin)->get('/admin/settings/commissions')->assertOk()
+            ->assertSee('name="freeze_packages"', false)->assertSee('name="resale_min_accept_percent"', false)
+            ->assertSee('name="sale_platform_rate"', false)->assertSee('name="renewal_window_days"', false);
+        $base = [
+            'freeze_fee_rate' => 30, 'freeze_platform_share' => 30, 'sale_seller_fee_rate' => 3, 'sale_buyer_fee_rate' => 5,
+            'sale_platform_rate' => 5, 'low_balance_threshold' => 100, 'low_balance_repeat_hours' => 24, 'marketing_fee' => 0,
+            'offer_publishing_fee' => 30, 'marketing_paid' => 0,
+        ];
+        $this->actingAs($admin)->put('/admin/settings/commissions', $base + ['resale_min_accept_percent' => 120])
+            ->assertSessionHasErrors('resale_min_accept_percent');
+        $this->actingAs($admin)->put('/admin/settings/commissions', $base + ['freeze_packages' => '3,40'])
+            ->assertSessionHasErrors('freeze_packages');
+        $this->actingAs($admin)->put('/admin/settings/commissions', $base + ['freeze_packages' => ' 7, 3,10,3', 'resale_min_accept_percent' => 85, 'renewal_window_days' => 5])
+            ->assertRedirect('/admin/settings/commissions')->assertSessionHasNoErrors();
+        $settings = app(\App\Services\SettingService::class);
+        $this->assertSame('3,7,10', (string) $settings->get('freeze_packages'));
+        $this->assertEquals(85, $settings->get('resale_min_accept_percent'));
+        $this->assertEquals(5, $settings->get('renewal_window_days'));
+
+        // the generic settings page no longer shows (or overwrites) them
+        $this->actingAs($admin)->get('/admin/settings')->assertOk()->assertDontSee('name="resale_min_accept_percent"', false)
+            ->assertDontSee('name="freeze_packages"', false);
+        $generic = collect(\App\Services\SettingService::DEFAULTS)->except(\App\Services\SettingService::COMMISSIONS_PAGE)
+            ->map(fn ($meta, $key) => $settings->get($key))->map(fn ($v) => is_bool($v) ? (int) $v : $v)->all();
+        $this->actingAs($admin)->put('/admin/settings', $generic)->assertSessionHasNoErrors();
+        $this->assertEquals(85, $settings->get('resale_min_accept_percent'));
+
+        // revenue: old freeze / sale fees stored as commission move to their own lines
+        $freeze = \App\Models\SubscriptionFreeze::first();
+        $old = \App\Models\PlatformTransaction::create([
+            'type' => 'commission', 'amount' => 16, 'gym_id' => $plan->gym_id, 'user_id' => $plan->gym->owner_id,
+            'reference_type' => 'subscription_freeze', 'reference_id' => $freeze->id, 'description' => 'old freeze share',
+        ]);
+        (require database_path('migrations/2026_12_20_000005_platform_revenue_freeze_and_sale_lines.php'))->up();
+        $this->assertSame('freeze', $old->fresh()->type->value);
+        $this->actingAs($admin)->get('/admin/finance/revenue')->assertOk()->assertSee(__('Freeze fees'))->assertSee(__('Resale fees'));
     }
 }

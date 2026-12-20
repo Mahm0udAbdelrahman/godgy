@@ -31,23 +31,23 @@ class SettingController extends Controller implements HasMiddleware
     public function index()
     {
         $values = $this->settings->all();
-        $groups = collect(SettingService::DEFAULTS)->map(fn ($meta, $key) => ['key' => $key, 'type' => $meta[1], 'group' => $meta[2]])->groupBy('group');
+        // freeze, resale and renewal live on the Commissions page
+        $groups = collect(SettingService::DEFAULTS)->except(SettingService::COMMISSIONS_PAGE)
+            ->map(fn ($meta, $key) => ['key' => $key, 'type' => $meta[1], 'group' => $meta[2]])->groupBy('group');
 
         return view('dashboard.pages.settings.index', compact('values', 'groups'));
     }
 
     public function update(Request $request)
     {
-        $rules = collect(SettingService::DEFAULTS)->map(fn ($meta) => match ($meta[1]) {
+        $rules = collect(SettingService::DEFAULTS)->except(SettingService::COMMISSIONS_PAGE)->map(fn ($meta) => match ($meta[1]) {
             'bool'    => 'nullable|boolean',
             'int'     => 'required|integer|min:0',
             'decimal' => 'required|numeric|min:0',
             default   => 'nullable|string|max:255',
         })->all();
-        $rules['freeze_packages'] = ['required', 'regex:/^\d+(,\d+)*$/'];
-
         $data = $request->validate($rules);
-        foreach (SettingService::DEFAULTS as $key => $meta) {
+        foreach (collect(SettingService::DEFAULTS)->except(SettingService::COMMISSIONS_PAGE) as $key => $meta) {
             if ($meta[1] === 'bool') {
                 $data[$key] = $request->boolean($key);
             }
@@ -91,6 +91,8 @@ class SettingController extends Controller implements HasMiddleware
             'sale_seller_fee_rate'      => 'required|numeric|between:0,100',
             'sale_buyer_fee_rate'       => 'required|numeric|between:0,100',
             'sale_platform_rate'        => 'required|numeric|between:0,100',
+            'resale_min_accept_percent' => 'sometimes|required|numeric|between:0,100',
+            'freeze_packages'           => ['sometimes', 'required', 'regex:/^\s*\d{1,2}(\s*,\s*\d{1,2})*\s*$/'],
             'renewal_window_days'       => 'sometimes|required|integer|min:0|max:30',
             'low_balance_threshold'     => 'required|numeric|min:0',
             'low_balance_repeat_hours'  => 'required|integer|min:1|max:168',
@@ -104,6 +106,14 @@ class SettingController extends Controller implements HasMiddleware
             'marketing_ad_day_rate_2'   => 'nullable|numeric|min:0',
             'marketing_ad_day_rate_3'   => 'nullable|numeric|min:0',
         ]);
+        if (isset($data['freeze_packages'])) {
+            // "3, 7,10" → "3,7,10": 1–30 days each, no repeats, in order
+            $days = collect(explode(',', $data['freeze_packages']))->map(fn ($d) => (int) trim($d))->unique()->sort()->values();
+            if ($days->isEmpty() || $days->first() < 1 || $days->last() > 30) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['freeze_packages' => __('Freeze lengths must be between 1 and 30 days.')]);
+            }
+            $data['freeze_packages'] = $days->implode(',');
+        }
         foreach (['offer_day_rate_', 'marketing_ad_day_rate_'] as $prefix) {
             foreach (SettingService::RATE_DAYS as $days) {
                 $data[$prefix . $days] = (float) ($data[$prefix . $days] ?? 0);
@@ -136,6 +146,7 @@ class SettingController extends Controller implements HasMiddleware
             }
 
             $keys = ['freeze_fee_rate', 'freeze_platform_share', 'sale_seller_fee_rate', 'sale_buyer_fee_rate', 'sale_platform_rate', 'renewal_window_days',
+                     'resale_min_accept_percent', 'freeze_packages',
                      'low_balance_threshold', 'low_balance_repeat_hours', 'owner_signup_credit', 'marketing_fee', 'offer_publishing_fee',
                      'offer_day_rate_1', 'offer_day_rate_2', 'offer_day_rate_3',
                      'marketing_ad_day_rate_1', 'marketing_ad_day_rate_2', 'marketing_ad_day_rate_3'];

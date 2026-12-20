@@ -60,6 +60,16 @@ class SettingService
         'marketing_ad_day_rate_3'     => [0, 'decimal', 'marketing'],
     ];
 
+    /**
+     * Edited on the Commissions page only (freeze, resale and renewal groups), so the generic
+     * settings page neither shows nor overwrites them.
+     */
+    public const COMMISSIONS_PAGE = [
+        'freeze_fee_rate', 'freeze_platform_share', 'freeze_packages',
+        'sale_buyer_fee_rate', 'sale_seller_fee_rate', 'sale_platform_rate', 'resale_min_accept_percent',
+        'renewal_window_days',
+    ];
+
     /** Day counts the offer and ad day rates are set for. */
     public const RATE_DAYS = [1, 2, 3];
 
