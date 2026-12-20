@@ -89,7 +89,7 @@ Key rules and where they live:
 | Commission deducted only after the trainee approves the cash amount | `CashPaymentService::approve` |
 | Not enough balance -> `402`, no new operations | `GymRules::assertCanCoverCommission`, `WalletService::debit` |
 | Low balance alert, repeated every N hours | `WalletService::alertIfLow` |
-| Three windows (peak / mid / off_peak), capacity per service + window + day | `price_tiers`, `BookingService::availability` |
+| Price windows (peak / mid / off_peak; subscriptions also any_time), capacity per service + window + day | `price_tiers`, `BookingService::availability` |
 | Booking a monthly / quarterly service creates the subscription | `BookingService::create` |
 | Freeze fee = price / days × 30% × days, packages 3/7/10, once, end early | `FreezeService` |
 | Gym close freezes running subscriptions and extends them on re-open | `GymManagementService::setOpen` |

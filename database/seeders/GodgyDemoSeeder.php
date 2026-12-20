@@ -87,14 +87,20 @@ class GodgyDemoSeeder extends Seeder
             ['cardio', 'free_weights'], [], 4.1, 39, false],
     ];
 
-    /** The demo's base prices (Iron House); other gyms are these × their factor. [peak, mid, off] */
+    /**
+     * The demo's base prices (Iron House); other gyms are these × their factor.
+     * [name, peak, mid, off, any time (plans only), capacity]
+     */
     private const BASE = [
-        'day_pass'  => ['Day pass', 100, 80, 60, 40],
-        'monthly'   => ['Monthly plan', 900, 750, 600, 100],
-        'quarterly' => ['Quarterly plan', 2400, 2000, 1600, 100],
+        'day_pass'  => ['Day pass', 100, 80, 60, null, 40],
+        'monthly'   => ['Monthly plan', 900, 750, 600, 1100, 100],
+        'quarterly' => ['Quarterly plan', 2400, 2000, 1600, 2900, 100],
     ];
 
-    private const WINDOWS = ['off_peak' => ['06:00', '11:59'], 'mid' => ['12:00', '16:59'], 'peak' => ['17:00', '23:59']];
+    private const WINDOWS = [
+        'off_peak' => ['06:00', '11:59'], 'mid' => ['12:00', '16:59'], 'peak' => ['17:00', '23:59'],
+        'any_time' => ['06:00', '23:59'],
+    ];
 
     /** @var array<string, User> */
     private array $u = [];
@@ -289,9 +295,11 @@ class GodgyDemoSeeder extends Seeder
                     'region_id' => Region::where('city_id', $city->id)->where('name_en', 'Heliopolis')->value('id'), 'lat' => 30.0911, 'lng' => 31.3225]);
             }
 
-            foreach (self::BASE as $kind => [$name, $peak, $mid, $off, $capacity]) {
+            foreach (self::BASE as $kind => [$name, $peak, $mid, $off, $any, $capacity]) {
+                $plan = in_array($kind, ['monthly', 'quarterly'], true);
                 $this->s[$key][$kind] = $this->service($gym, $kind, $name, $capacity,
-                    [(int) round($peak * $factor), (int) round($mid * $factor), (int) round($off * $factor)], $kind !== 'quarterly');
+                    [(int) round($peak * $factor), (int) round($mid * $factor), (int) round($off * $factor)],
+                    $kind !== 'quarterly', $plan ? (int) round($any * $factor) : null);
             }
             foreach ($addOns as [$name, $peak, $mid, $off]) {
                 $this->s[$key][Str::snake($name)] = $this->service($gym, 'add_on', $name, 10, [$peak, $mid, $off], false);
@@ -299,8 +307,11 @@ class GodgyDemoSeeder extends Seeder
         }
     }
 
-    /** @param int[] $prices [peak, mid, off] */
-    private function service(Gym $gym, string $kind, string $name, int $capacity, array $prices, bool $negotiable): GymService
+    /**
+     * @param int[] $prices [peak, mid, off]
+     * @param int|null $anyPrice subscriptions only: the «أي وقت» window, priced above the other three
+     */
+    private function service(Gym $gym, string $kind, string $name, int $capacity, array $prices, bool $negotiable, ?int $anyPrice = null): GymService
     {
         $catalog = Service::where('name_en', $name)->first()
             ?? Service::where('kind', $kind)->where('is_visible', true)->orderBy('sort')->first()
@@ -312,11 +323,15 @@ class GodgyDemoSeeder extends Seeder
             'duration_days' => $durations[$kind] ?? 1, 'max_attendance' => $capacity, 'is_active' => true,
             'negotiation_enabled' => $negotiable, 'min_accepted_price' => $negotiable ? (int) round(min($prices) * 0.85) : null,
         ]);
-        $service->syncPriceTiers([
+        $tiers = [
             ['tier' => 'peak', 'starts_at' => self::WINDOWS['peak'][0], 'ends_at' => self::WINDOWS['peak'][1], 'price' => $prices[0]],
             ['tier' => 'mid', 'starts_at' => self::WINDOWS['mid'][0], 'ends_at' => self::WINDOWS['mid'][1], 'price' => $prices[1]],
             ['tier' => 'off_peak', 'starts_at' => self::WINDOWS['off_peak'][0], 'ends_at' => self::WINDOWS['off_peak'][1], 'price' => $prices[2]],
-        ]);
+        ];
+        if ($anyPrice !== null) {
+            $tiers[] = ['tier' => 'any_time', 'starts_at' => self::WINDOWS['any_time'][0], 'ends_at' => self::WINDOWS['any_time'][1], 'price' => $anyPrice];
+        }
+        $service->syncPriceTiers($tiers);
 
         return $service;
     }

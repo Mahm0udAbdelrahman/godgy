@@ -6,7 +6,7 @@ use App\Enums\PriceTierEnum;
 use App\Models\PriceTier;
 
 /**
- * Three prices (peak / mid / off) each with its own time window.
+ * Time-priced windows: peak / mid / off-peak for every service, plus any time for subscriptions.
  */
 trait HasPriceTiers
 {
@@ -23,7 +23,7 @@ trait HasPriceTiers
     }
 
     /**
-     * Replace the three tiers with the given [{tier, starts_at, ends_at, price}, ...].
+     * Save the given tiers ([{tier, starts_at, ends_at, price}, ...]), keeping ones not sent.
      */
     public function syncPriceTiers(array $tiers): void
     {
