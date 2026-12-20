@@ -4,7 +4,7 @@ return [
     'trainee' => 'متدرب', 'owner' => 'صاحب جيم', 'staff' => 'موظف',
     'draft' => 'مسودة', 'pending_review' => 'قيد المراجعة', 'approved' => 'معتمد', 'rejected' => 'مرفوض', 'suspended' => 'موقوف',
     'manager' => 'إدارة',
-    'peak' => 'فترة الذروة', 'mid' => 'فترة الحماس', 'off_peak' => 'الفترة الرايقة', 'any_time' => 'أي وقت',
+    'peak' => 'وقت الحماس', 'mid' => 'وقت المزاج', 'off_peak' => 'وقت النشاط', 'any_time' => 'أي وقت',
     'category_subscription' => 'خدمات الاشتراك', 'category_visit' => 'خدمات الزيارة',
     'day_pass' => 'حصة يوم', 'monthly' => 'شهري', 'quarterly' => 'ربع سنوي', 'add_on' => 'خدمة إضافية', 'personal_trainer' => 'مدرب خاص',
     'pending_payment' => 'في انتظار الدفع', 'active' => 'شغال', 'expired' => 'خلص', 'cancelled' => 'اتلغى', 'sold' => 'اتباع',

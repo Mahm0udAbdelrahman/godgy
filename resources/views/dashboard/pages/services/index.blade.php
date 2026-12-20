@@ -11,7 +11,7 @@
             {{ __('Commission is a percentage of each confirmed operation, the same for every gym, deducted from the gym owner balance. A service works only when this switch and the gym owner switch are both on.') }}
         </p>
         <p class="text-muted">
-            {{ __('Gyms can only offer services from this list. Subscription services are priced in four windows (peak, hype, chill and any time) and each gym offers them monthly or quarterly; visit services are priced in three windows. Add a service to both sections to offer it both ways.') }}
+            {{ __('Gyms can only offer services from this list. Subscription services are priced in four windows (hype, mood, activity and any time) and each gym offers them monthly or quarterly; visit services are priced in three windows. Add a service to both sections to offer it both ways.') }}
         </p>
 
         <nav class="g-tabs mb-3" aria-label="{{ __('Catalog section') }}">

@@ -4,7 +4,7 @@ return [
     'trainee' => 'Trainee', 'owner' => 'Gym owner', 'staff' => 'Staff',
     'draft' => 'Draft', 'pending_review' => 'Under review', 'approved' => 'Approved', 'rejected' => 'Rejected', 'suspended' => 'Suspended',
     'manager' => 'Manager',
-    'peak' => 'Peak time', 'mid' => 'Hype time', 'off_peak' => 'Chill time', 'any_time' => 'Any time',
+    'peak' => 'Hype time', 'mid' => 'Mood time', 'off_peak' => 'Activity time', 'any_time' => 'Any time',
     'category_subscription' => 'Subscription services', 'category_visit' => 'Visit services',
     'day_pass' => 'Day pass', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'add_on' => 'Add-on', 'personal_trainer' => 'Personal trainer',
     'pending_payment' => 'Waiting for payment', 'active' => 'Active', 'expired' => 'Expired', 'cancelled' => 'Cancelled', 'sold' => 'Sold',
