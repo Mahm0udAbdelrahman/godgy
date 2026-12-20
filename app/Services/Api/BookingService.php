@@ -157,7 +157,7 @@ class BookingService
             $subscription = $service->isSubscription() ? $this->openSubscription($trainee, $service, $tier, $price) : null;
 
             $booking = new Booking([
-                'code'                 => CodeGenerator::unique('bookings', 'code', 6, 'GD-', digitsOnly: true),   // digits only: the Orders tab types just the digits
+                'code'                 => CodeGenerator::entryCode($gym->id),   // 4 digits, unique among the gym's open bookings
                 'trainee_id'           => $trainee->id,
                 'gym_id'               => $gym->id,
                 'branch_id'            => $data['branch_id'] ?? $gym->mainBranch?->id,

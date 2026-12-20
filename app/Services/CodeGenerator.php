@@ -27,6 +27,32 @@ class CodeGenerator
     }
 
     /**
+     * A booking's entry code: 4 digits ("4827"), easy to read out and type. Unique among the
+     * gym's open bookings (booked / checked in) only — reception looks a code up within its gym.
+     */
+    public static function entryCode(int $gymId): string
+    {
+        $open = fn (string $code) => DB::table('bookings')->where('gym_id', $gymId)->where('code', $code)
+            ->whereIn('status', ['booked', 'checked_in'])->exists();
+
+        for ($i = 0; $i < 50; $i++) {
+            $code = str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+            if (! $open($code)) {
+                return $code;
+            }
+        }
+        // a very busy gym: the first free one
+        for ($n = 0; $n <= 9999; $n++) {
+            $code = str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+            if (! $open($code)) {
+                return $code;
+            }
+        }
+
+        throw new \RuntimeException('No free entry code at this gym.');
+    }
+
+    /**
      * "godgy:{type}:{id}:{signature}" — the server verifies the signature before trusting the id.
      */
     public static function qrPayload(string $type, int $id): string

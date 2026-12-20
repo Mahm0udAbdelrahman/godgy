@@ -283,6 +283,9 @@ class PlatformFlowTest extends TestCase
 
         $before = $this->balance();
         Sanctum::actingAs($this->reception);
+        // the entry code is 4 digits; typed with the old prefix it still works
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $booking['code']);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => 'GD-' . $booking['code']])->assertJsonPath('data.booking_id', $booking['id']);
         $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $booking['code']])->assertJsonPath('data.is_valid', true);
         $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 60])->assertOk();
         $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $booking['code']])
@@ -830,7 +833,8 @@ class PlatformFlowTest extends TestCase
         $row = collect($this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->json('data.data'))
             ->firstWhere('trainee_name', 'Buyer');
         $this->postJson(self::API . "/owner/requests/{$row['id']}/confirm", ['code' => '000000'])->assertStatus(422);
-        $this->postJson(self::API . "/owner/requests/{$row['id']}/confirm", ['code' => substr($pass['code'], 3)])->assertOk();
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $pass['code']);
+        $this->postJson(self::API . "/owner/requests/{$row['id']}/confirm", ['code' => $pass['code']])->assertOk();
 
         // withdrawn: the other trial is cancelled and leaves the gym's list
         Sanctum::actingAs($this->trainee);
