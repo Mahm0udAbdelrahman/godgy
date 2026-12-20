@@ -767,6 +767,80 @@ class PlatformFlowTest extends TestCase
      * Step 6: the buyer cancelling the activation booking, the gym stopping it before the cash, and
      * the seller withdrawing all put the listing back (or off) the market with the booking cancelled.
      */
+    public function test_trial_visit_is_a_free_booking_started_at_reception(): void
+    {
+        $gym = $this->approvedGym();
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'trial@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $subscription = $this->planToSell();
+
+        Sanctum::actingAs($this->trainee);
+        $listingId = $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertOk()->json('data.listing_id');
+
+        // the trial card is a free booking in the buyer's current bookings
+        Sanctum::actingAs($buyer);
+        $pass = $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertCreated()->json('data');
+        $booking = $this->getJson(self::API . '/bookings?scope=upcoming')->assertOk()
+            ->assertJsonPath('data.data.0.kind', 'trial')->assertJsonPath('data.data.0.amount', 0)
+            ->assertJsonPath('data.data.0.code', $pass['code'])->assertJsonPath('data.data.0.listing_id', $listingId)
+            ->json('data.data.0');
+
+        // and in the gym's new bookings
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->assertOk()
+            ->assertJsonFragment(['trainee_name' => 'Buyer', 'amount' => 0]);
+
+        // reception: the code or either QR — free, no commission, no extras
+        $balance = $this->balance();
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $pass['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', true)->assertJsonPath('data.kind', 'trial')->assertJsonPath('data.booking_id', $booking['id'])
+            ->assertJsonPath('data.cash_to_collect', 0)->assertJsonPath('data.commission', 0)->assertJsonPath('data.add_ons', []);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'qr' => $pass['qr_payload']])->assertOk()
+            ->assertJsonPath('data.booking_id', $booking['id']);
+
+        $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 0])->assertOk()
+            ->assertJsonPath('data.status', 'approved')->assertJsonPath('data.cash_received', 0)->assertJsonPath('data.trial_id', fn ($v) => $v > 0);
+        // a repeat answers the same; nothing left the package; the row left the new bookings
+        $this->postJson(self::API . "/owner/reception/{$booking['id']}/confirm", ['gym_id' => $gym->id, 'amount_received' => 0])->assertOk();
+        $this->assertEqualsWithDelta($balance, $this->balance(), 0.001);
+        $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->assertJsonMissing(['trainee_name' => 'Buyer']);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $pass['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', false);
+        $this->assertNotNull(\App\Models\ResaleTrial::where('code', $pass['code'])->value('used_at'));
+
+        Sanctum::actingAs($buyer);
+        $this->getJson(self::API . '/bookings?scope=past')->assertJsonPath('data.data.0.kind', 'trial')->assertJsonPath('data.data.0.status', 'completed');
+    }
+
+    public function test_trial_typed_in_the_orders_tab_and_dropped_when_the_plan_leaves_the_market(): void
+    {
+        $gym = $this->approvedGym();
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'trial2@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $other = User::create(['name' => 'Other', 'email' => 'trial3@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $subscription = $this->planToSell();
+
+        Sanctum::actingAs($this->trainee);
+        $listingId = $this->postJson(self::API . "/subscriptions/{$subscription->id}/sell", ['asking_price' => 300])->assertOk()->json('data.listing_id');
+        Sanctum::actingAs($buyer);
+        $pass = $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertCreated()->json('data');
+        Sanctum::actingAs($other);
+        $otherPass = $this->postJson(self::API . "/market/listings/{$listingId}/trial")->assertCreated()->json('data');
+
+        // the Orders tab: the digits of the code start it
+        Sanctum::actingAs($this->reception);
+        $row = collect($this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->json('data.data'))
+            ->firstWhere('trainee_name', 'Buyer');
+        $this->postJson(self::API . "/owner/requests/{$row['id']}/confirm", ['code' => '000000'])->assertStatus(422);
+        $this->postJson(self::API . "/owner/requests/{$row['id']}/confirm", ['code' => substr($pass['code'], 3)])->assertOk();
+
+        // withdrawn: the other trial is cancelled and leaves the gym's list
+        Sanctum::actingAs($this->trainee);
+        $this->deleteJson(self::API . "/market/listings/{$listingId}")->assertOk();
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/requests?gym_id={$gym->id}&type=booking")->assertJsonMissing(['trainee_name' => 'Other']);
+        $this->postJson(self::API . '/owner/reception/check', ['gym_id' => $gym->id, 'code' => $otherPass['code']])->assertOk()
+            ->assertJsonPath('data.is_valid', false);
+    }
+
     public function test_resale_reservation_released_by_buyer_gym_or_seller(): void
     {
         $gym = $this->approvedGym();

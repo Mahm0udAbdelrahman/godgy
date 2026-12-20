@@ -38,7 +38,9 @@ class ReceptionController extends OwnerController
             $request->integer('branch_id') ?: null,
         );
 
-        return $this->data($result, __('Entry confirmed — the trainee approves the amount in the app.'));
+        return $this->data($result, $booking->isTrial()
+            ? __('Trial visit confirmed — enjoy the workout.')
+            : __('Entry confirmed — the trainee approves the amount in the app.'));
     }
 
     public function operation(Request $request, int $booking)

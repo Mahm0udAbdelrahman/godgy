@@ -9,13 +9,19 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ResaleTrial extends Model
 {
-    protected $fillable = ['subscription_sale_id', 'buyer_id', 'code', 'used_at'];
+    protected $fillable = ['subscription_sale_id', 'buyer_id', 'booking_id', 'code', 'used_at'];
 
     protected $casts = ['used_at' => 'datetime'];
 
     public function sale()
     {
         return $this->belongsTo(SubscriptionSale::class, 'subscription_sale_id');
+    }
+
+    /** Its free booking (code / QR at reception). */
+    public function booking()
+    {
+        return $this->belongsTo(Booking::class);
     }
 
     public function buyer()
