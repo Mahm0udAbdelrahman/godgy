@@ -109,6 +109,8 @@ Route::prefix('v1')->group(function () {
         Route::delete('/market/listings/{listing}', [V1\MarketController::class, 'destroy'])->whereNumber('listing');
         Route::post('/market/listings/{listing}/trial', [V1\MarketController::class, 'trial'])->whereNumber('listing');
         Route::post('/market/listings/{listing}/negotiate', [V1\MarketController::class, 'negotiate'])->whereNumber('listing');
+        Route::post('/market/listings/{listing}/payout/confirm', [V1\MarketController::class, 'confirmPayout'])->whereNumber('listing');
+        Route::post('/market/listings/{listing}/payout/report', [V1\MarketController::class, 'reportPayout'])->whereNumber('listing');
     });
 
     /*
@@ -123,6 +125,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/requests/{id}/reject', [Owner\DashboardController::class, 'reject'])->whereNumber('id');
         Route::post('/requests/{id}/advance', [Owner\DashboardController::class, 'advance'])->whereNumber('id');
         Route::get('/bookings', [Owner\DashboardController::class, 'bookings']);
+        Route::get('/payouts', [Owner\DashboardController::class, 'payouts']);
         Route::post('/trainees/{trainee}/block', [Owner\DashboardController::class, 'block'])->whereNumber('trainee');
 
         // §8.4 Reception

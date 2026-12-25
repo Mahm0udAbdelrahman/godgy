@@ -88,10 +88,11 @@ Route::group(
             // Bookings across all gyms
             Route::get('bookings', [BookingController::class, 'index'])->name('bookings.index');
             Route::get('bookings/{booking}', [BookingController::class, 'show'])->name('bookings.show')->whereNumber('booking');
-            // Plans: subscriptions, freezes, resales (read-only)
+            // Plans: subscriptions, freezes, resales (read-only, except settling a seller's payout)
             Route::get('plans/subscriptions', [\App\Http\Controllers\Dashboard\PlanController::class, 'subscriptions'])->name('plans.subscriptions');
             Route::get('plans/freezes', [\App\Http\Controllers\Dashboard\PlanController::class, 'freezes'])->name('plans.freezes');
             Route::get('plans/resales', [\App\Http\Controllers\Dashboard\PlanController::class, 'resales'])->name('plans.resales');
+            Route::post('plans/resales/{sale}/payout', [\App\Http\Controllers\Dashboard\PlanController::class, 'settlePayout'])->name('plans.resales.payout')->whereNumber('sale');
 
             Route::get('topups', [TopupController::class, 'index'])->name('topups.index');
             Route::post('topups/{topup}/approve', [TopupController::class, 'approve'])->name('topups.approve');

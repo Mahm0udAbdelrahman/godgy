@@ -9,6 +9,7 @@ use App\Http\Resources\V1\ListingResource;
 use App\Models\SubscriptionSale;
 use App\Services\Api\NegotiationService;
 use App\Services\CodeGenerator;
+use App\Services\SellerPayoutService;
 use App\Services\SubscriptionSaleService;
 use App\Support\ApiFormat;
 use App\Support\GymFacts;
@@ -29,6 +30,7 @@ class MarketController extends Controller
         $filters = $request->validate([
             'q' => 'nullable|string|max:100', 'area_id' => 'nullable|integer', 'plan_kind' => 'nullable|in:monthly,quarterly',
             'window' => 'nullable|in:peak,mid,off_peak', 'max_price' => 'nullable|integer|min:0', 'mine' => 'nullable|in:true,false,1,0',
+            'payout' => 'nullable|in:open',
         ]);
 
         return $this->paginated($this->sales->listings($request->user(), $filters, $this->perPage()), ListingResource::class);
@@ -71,6 +73,27 @@ class MarketController extends Controller
         $result = $negotiation->offerOnListing($request->user(), $this->find($listing), (int) $request->integer('offered_price'));
 
         return $this->data($result, $result['message']);
+    }
+
+    /**
+     * The seller confirms they got their money from the gym: the sale is closed.
+     */
+    public function confirmPayout(Request $request, int $listing, SellerPayoutService $payouts)
+    {
+        $sale = $payouts->confirm($request->user(), $this->find($listing));
+
+        return $this->data(new ListingResource($sale->load(SubscriptionSaleService::relations())), __('Thanks — the sale is closed.'));
+    }
+
+    /**
+     * "I didn't get it": the admin and the gym are told, the sale stays open.
+     */
+    public function reportPayout(Request $request, int $listing, SellerPayoutService $payouts)
+    {
+        $data = $request->validate(['reason' => 'nullable|string|max:255']);
+        $sale = $payouts->report($request->user(), $this->find($listing), $data['reason'] ?? null);
+
+        return $this->data(new ListingResource($sale->load(SubscriptionSaleService::relations())), __('Reported — the GODGY team will follow up with the gym.'));
     }
 
     private function find(int $id): SubscriptionSale

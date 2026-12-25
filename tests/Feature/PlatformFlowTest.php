@@ -752,18 +752,189 @@ class PlatformFlowTest extends TestCase
         $this->getJson(self::API . '/subscriptions')->assertJsonPath('data.0.status', 'active')
             ->assertJsonPath('data.0.ends_at', \App\Support\ApiFormat::timestamp($subscription->ends_at));
 
-        // the seller collects 272 at the gym; the gym marks Seller paid
+        // the seller collects 272 at the gym; the gym says it handed it over, then the seller confirms
         Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/market/listings/{$listingId}/payout/confirm")->assertStatus(409);
         $this->getJson(self::API . '/market/listings?mine=1')->assertJsonPath('data.data.0.status', 'sold')
-            ->assertJsonPath('data.data.0.seller_payout_pending', true)->assertJsonPath('data.data.0.seller_gets', 272);
+            ->assertJsonPath('data.data.0.seller_payout_pending', true)->assertJsonPath('data.data.0.seller_gets', 272)
+            ->assertJsonPath('data.data.0.payout.status', 'to_pay')->assertJsonPath('data.data.0.payout.amount', 272);
         Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/payouts?gym_id={$gym->id}")->assertOk()->assertJsonCount(1, 'data.payouts')
+            ->assertJsonPath('data.payouts.0.status', 'to_pay')->assertJsonPath('data.payouts.0.request_id', $req['id'])
+            ->assertJsonPath('data.payouts.0.amount', 272)->assertJsonPath('data.payouts.0.seller_name', 'Trainee Person');
         $this->getJson(self::API . "/owner/requests/{$req['id']}")->assertJsonPath('data.resale.stage', 'awaiting_seller_payout');
-        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertOk()->assertJsonPath('message', 'Seller paid EGP 272 — sale closed.');
+        $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertOk()->assertJsonPath('message', 'EGP 272 handed to the seller — waiting for them to confirm.');
         $this->postJson(self::API . "/owner/requests/{$req['id']}/confirm")->assertStatus(409);
         Sanctum::actingAs($this->trainee);
-        $this->getJson(self::API . '/market/listings?mine=1')->assertJsonPath('data.data.0.seller_payout_pending', false);
+        $this->getJson(self::API . '/market/listings?mine=1&payout=open')->assertJsonPath('data.data.0.seller_payout_pending', false)
+            ->assertJsonPath('data.data.0.payout.status', 'awaiting_seller');
+        // only the seller answers; twice is fine
+        Sanctum::actingAs($buyer);
+        $this->postJson(self::API . "/market/listings/{$listingId}/payout/confirm")->assertNotFound();
+        $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.payout', null);
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . "/market/listings/{$listingId}/payout/confirm")->assertOk()->assertJsonPath('data.payout.status', 'received');
+        $this->postJson(self::API . "/market/listings/{$listingId}/payout/confirm")->assertOk();
+        $this->postJson(self::API . "/market/listings/{$listingId}/payout/report")->assertStatus(409);
+        $this->getJson(self::API . '/market/listings?mine=1&payout=open')->assertJsonCount(0, 'data.data');
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/payouts?gym_id={$gym->id}")->assertJsonCount(0, 'data.payouts');
         // the platform fee was the only debit
         $this->assertEquals($balance - 28, $this->balance());
+    }
+
+    /** A resold plan whose money the gym still has to hand over (280 − 3 % = 272). */
+    private function soldPlan(Gym $gym): \App\Models\SubscriptionSale
+    {
+        $buyer = User::create(['name' => 'Buyer', 'email' => 'b@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $plan  = $this->planToSell();
+        Sanctum::actingAs($this->trainee);
+        $id = $this->postJson(self::API . "/subscriptions/{$plan->id}/sell", ['asking_price' => 280])->assertOk()->json('data.listing_id');
+        Sanctum::actingAs($buyer);
+        $booking = $this->postJson(self::API . "/market/listings/{$id}/negotiate", ['offered_price' => 280])->assertOk()->json('data.purchase.booking_id');
+        Sanctum::actingAs($this->reception);
+        $this->postJson(self::API . "/owner/reception/{$booking}/confirm", ['gym_id' => $gym->id, 'amount_received' => 294])->assertOk();
+        Sanctum::actingAs($buyer);
+        $this->postJson(self::API . "/bookings/{$booking}/approve-cash")->assertOk();
+
+        return \App\Models\SubscriptionSale::findOrFail($id);
+    }
+
+    private function handOver(Gym $gym): void
+    {
+        Sanctum::actingAs($this->reception);
+        $id = $this->getJson(self::API . "/owner/payouts?gym_id={$gym->id}")->assertOk()->json('data.payouts.0.request_id');
+        $this->postJson(self::API . "/owner/requests/{$id}/confirm")->assertOk();
+    }
+
+    /**
+     * The seller says they weren't paid: the gym and the admin hear it, the admin sends it back to the
+     * gym, which pays and marks it again; then the seller confirms.
+     */
+    public function test_seller_reports_a_missing_payout_and_the_admin_settles_it(): void
+    {
+        $gym  = $this->approvedGym();
+        $sale = $this->soldPlan($gym);
+        $url  = self::API . "/market/listings/{$sale->id}/payout";
+        $type = fn (User $u, string $t) => $u->notifications()->where('data->type', $t)->count();
+
+        $this->handOver($gym);
+        $this->assertSame(1, $type($this->trainee, 'resale_payout_confirm'));
+        $this->assertNull($sale->fresh()->seller_confirmed_at);
+
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report", ['reason' => 'Nobody paid me'])->assertOk()->assertJsonPath('data.payout.status', 'disputed');
+        $this->postJson("$url/report")->assertOk();
+        $this->assertSame(1, $type($this->owner, 'resale_payout_disputed'));
+        $item = \App\Models\AdminNotification::where('type', 'resale_payout_disputed')->sole();
+        $this->assertNull($item->handled_at);
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/payouts?gym_id={$gym->id}")->assertJsonPath('data.payouts.0.status', 'disputed')
+            ->assertJsonPath('data.payouts.0.dispute_reason', 'Nobody paid me')->assertJsonPath('data.payouts.0.request_id', null);
+
+        // not paid: back to the gym with a pending request
+        Carbon::setTestNow(now()->addHour());
+        app(\App\Services\SellerPayoutService::class)->settle($sale, $this->admin, false);
+        $this->assertNotNull($item->fresh()->handled_at);
+        $this->assertSame('to_pay', $sale->fresh()->payoutStatus()->value);
+        $this->assertSame(1, $type($this->trainee, 'resale_payout_settled'));
+        $this->assertSame(1, $type($this->owner, 'resale_payout_settled'));
+
+        // the gym pays and marks it: the seller is asked again, and can report again
+        $this->handOver($gym);
+        $this->assertSame(2, $type($this->trainee, 'resale_payout_confirm'));
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report")->assertOk()->assertJsonPath('data.payout.status', 'disputed');
+        $this->assertSame(2, \App\Models\AdminNotification::where('type', 'resale_payout_disputed')->count());
+
+        // got it in the end: the seller closes their own report
+        $this->postJson("$url/confirm")->assertOk()->assertJsonPath('data.payout.status', 'received');
+        $this->assertSame(0, \App\Models\AdminNotification::where('type', 'resale_payout_disputed')->whereNull('handled_at')->count());
+        $this->assertSame(1, $type($this->owner, 'resale_payout_received'));
+        $this->assertThrows(fn () => app(\App\Services\SellerPayoutService::class)->settle($sale, $this->admin, true), \App\Exceptions\BusinessException::class);
+    }
+
+    /**
+     * The gym never marks the money as paid: the seller can report it already. The gym can still pay
+     * and mark it; paid without marking it, the seller closes the sale themself.
+     */
+    public function test_seller_reports_a_gym_that_never_paid(): void
+    {
+        $gym  = $this->approvedGym();
+        $sale = $this->soldPlan($gym);
+        $url  = self::API . "/market/listings/{$sale->id}/payout";
+        $open = fn () => \App\Models\AdminNotification::where('type', 'resale_payout_disputed')->whereNull('handled_at')->count();
+        $payouts = app(\App\Services\SellerPayoutService::class);
+
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report", ['reason' => 'They keep delaying'])->assertOk()->assertJsonPath('data.payout.status', 'disputed')
+            ->assertJsonPath('data.payout.paid_at', null)->assertJsonPath('data.seller_payout_pending', true);
+        $this->assertSame(1, $open());
+        $this->assertSame(1, $this->owner->notifications()->where('data->type', 'resale_payout_disputed')->count());
+        $this->assertSame(1, \App\Models\SubscriptionSale::payoutDisputed()->count());
+
+        // the admin sends it back: the gym still has one pending request, and the seller can report again
+        Carbon::setTestNow(now()->addHour());
+        $payouts->settle($sale, $this->admin, false);
+        $this->assertSame('to_pay', $sale->fresh()->payoutStatus()->value);
+        $this->assertSame(1, \App\Models\GymRequest::pending()->where('requestable_id', $sale->id)->where('type', 'resale')->count());
+        Carbon::setTestNow(now()->addHour());
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report")->assertOk()->assertJsonPath('data.payout.status', 'disputed');
+        $this->assertSame(1, $open());
+
+        // the gym pays and marks it: the complaint ends, the seller is asked
+        $this->handOver($gym);
+        $this->assertSame('awaiting_seller', $sale->fresh()->payoutStatus()->value);
+        $this->assertSame(0, $open());
+
+        // complained again, sent back, complained, then paid by hand without the gym marking it
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report")->assertOk();
+        $payouts->settle($sale, $this->admin, false);
+        $this->postJson("$url/report")->assertOk();
+        $this->postJson("$url/confirm")->assertOk()->assertJsonPath('data.payout.status', 'received');
+        $this->assertSame(0, \App\Models\GymRequest::pending()->where('requestable_id', $sale->id)->where('type', 'resale')->count());
+        $this->postJson("$url/report")->assertStatus(409);
+    }
+
+    /**
+     * An unanswered payout: the seller is reminded once a day, the admin hears after 3 days, and
+     * nothing ever confirms it for the seller.
+     */
+    public function test_unanswered_payouts_are_reminded_never_confirmed(): void
+    {
+        $gym  = $this->approvedGym();
+        $sale = $this->soldPlan($gym);
+        $payouts = app(\App\Services\SellerPayoutService::class);
+        $reminders = fn () => $this->trainee->notifications()->where('data->type', 'resale_payout_confirm')->count();
+        $late = fn () => \App\Models\AdminNotification::where('type', 'resale_payout_late')->count();
+
+        // the gym doesn't pay for 3 days: the admin hears once
+        Carbon::setTestNow(now()->addDays(2));
+        $payouts->remind(now()->toDateString());
+        $this->assertSame(0, $late());
+        Carbon::setTestNow(now()->addDay());
+        $payouts->remind(now()->toDateString());
+        Carbon::setTestNow(now()->addDay());
+        $payouts->remind(now()->toDateString());
+        $this->assertSame(1, $late());
+
+        $this->handOver($gym);
+        $this->assertSame(0, \App\Models\AdminNotification::whereNull('handled_at')->where('type', 'resale_payout_late')->count());
+        $payouts->remind(now()->toDateString());
+        $this->assertSame(1, $reminders());   // asked, not reminded the same day
+        for ($day = 1; $day <= 10; $day++) {
+            Carbon::setTestNow(now()->addDay());
+            $payouts->remind(now()->toDateString());
+            $payouts->remind(now()->toDateString());
+        }
+        $this->assertSame(11, $reminders());
+        $this->assertSame(2, $late());
+        $this->assertSame('awaiting_seller', $sale->fresh()->payoutStatus()->value);
+
+        $payouts->settle($sale, $this->admin, true);
+        $this->assertSame('received', $sale->fresh()->payoutStatus()->value);
     }
 
     /**

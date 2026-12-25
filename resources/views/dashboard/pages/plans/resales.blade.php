@@ -1,7 +1,9 @@
 {{--
-    Plans · Resales (read-only)   route: Admin.plans.resales   ?status=&gym_id=
+    Plans · Resales   route: Admin.plans.resales   ?status=&gym_id=&payout=open|disputed
+    Read-only, except settling a seller's payout (bookings-update)
     Controller passes: $sales (paginator), $filters, $gyms, $statuses, $platform (platform fees of completed sales)
 --}}
+@use('App\Enums\SellerPayoutStatusEnum')
 @extends('dashboard.layouts.app')
 
 @section('title', __('Plans'))
@@ -13,9 +15,18 @@
             <div class="g-kpi__label">{{ __('Platform fees from resales') }}</div>
             <div class="g-kpi__value">{{ egp($platform) }}</div>
         </div>
+        <div class="g-panel g-kpi">
+            <div class="g-kpi__label">{{ __('Open seller payouts') }}</div>
+            <div class="g-kpi__value">{{ $payoutsOpen }}</div>
+        </div>
+        <div class="g-panel g-kpi">
+            <div class="g-kpi__label">{{ __('Disputed payouts') }}</div>
+            <div class="g-kpi__value">{{ $payoutsDisputed }}</div>
+        </div>
     </section>
 
-    @include('dashboard.pages.plans._filters', ['route' => 'Admin.plans.resales'])
+    @include('dashboard.pages.plans._filters', ['route' => 'Admin.plans.resales', 'extra' => ['name' => 'payout', 'label' => __('Seller payout'),
+        'options' => ['open' => __('Not confirmed yet'), 'disputed' => __('Disputed payouts')]]])
 
     <section class="g-panel g-panel--flush" aria-labelledby="resales-title">
         <div class="g-panel__head g-panel__head--wrap">
@@ -55,8 +66,30 @@
                             </td>
                             <td>
                                 <span class="g-tag {{ status_tag($s->status) }}">{{ $s->status->label() }}</span>
-                                @if ($s->status->value === 'completed' && $s->isBookingStyle())
-                                    <div class="g-cell-note">{{ $s->seller_paid_at ? __('Seller paid') : __('Seller not paid yet') }}</div>
+                                @if ($payout = $s->payoutStatus())
+                                    <div class="g-cell-note">{{ $payout->label() }}@if ($s->seller_paid_at) · <span class="g-ltr">{{ admin_time($s->seller_paid_at) }}</span>@elseif ($payout === SellerPayoutStatusEnum::DISPUTED) · {{ __('Seller not paid yet') }}@endif</div>
+                                    @if ($payout === SellerPayoutStatusEnum::DISPUTED && $s->payout_dispute_reason)<div class="g-cell-note">“{{ $s->payout_dispute_reason }}”</div>@endif
+                                    @if (in_array($payout, [SellerPayoutStatusEnum::DISPUTED, SellerPayoutStatusEnum::AWAITING_SELLER], true))
+                                        @can('bookings-update')
+                                            @php($net = egp($s->sellerNet()))
+                                            <div class="g-actions">
+                                                <button type="button" class="g-btn g-btn--primary g-btn--sm"
+                                                        data-action="{{ route('Admin.plans.resales.payout', ['sale' => $s, 'paid' => 1]) }}"
+                                                        data-confirm="{{ __('Close this sale as paid? Only if you checked that :seller got :amount.', ['seller' => $s->seller?->name, 'amount' => $net]) }}"
+                                                        data-confirm-title="{{ __('Seller was paid') }}"
+                                                        data-done="{{ __('Settled as paid — the sale is closed.') }}"
+                                                        data-failed="{{ __('Couldn’t settle the payout. Try again.') }}"
+                                                        data-reload>{{ __('Seller was paid') }}</button>
+                                                <button type="button" class="g-btn g-btn--ghost g-btn--sm"
+                                                        data-action="{{ route('Admin.plans.resales.payout', ['sale' => $s, 'paid' => 0]) }}"
+                                                        data-confirm="{{ __('Send it back to :gym to pay :seller :amount?', ['gym' => $s->gym?->name_ar ?: $s->gym?->name_en, 'seller' => $s->seller?->name, 'amount' => $net]) }}"
+                                                        data-confirm-title="{{ __("Seller wasn't paid") }}"
+                                                        data-done="{{ __('Back to the gym — it must pay the seller.') }}"
+                                                        data-failed="{{ __('Couldn’t settle the payout. Try again.') }}"
+                                                        data-reload>{{ __("Seller wasn't paid") }}</button>
+                                            </div>
+                                        @endcan
+                                    @endif
                                 @endif
                             </td>
                         </tr>

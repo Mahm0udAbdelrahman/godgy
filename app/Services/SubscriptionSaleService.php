@@ -32,7 +32,8 @@ use Illuminate\Support\Facades\DB;
  *    >= resale_min_accept_percent of the asking price, which reserves the listing
  *  - a reservation opens the buyer's activation booking (code / QR): reception checks it and
  *    confirms the cash (platform fee debited; a low balance answers 402), the buyer approves the
- *    amount and the plan moves to the buyer; the gym then pays the seller and marks Seller paid
+ *    amount and the plan moves to the buyer; the gym then pays the seller, who confirms it
+ *    (SellerPayoutService)
  *  - sales reserved before 2026-12-20 have no booking: reception walks them through the old 4
  *    handover steps buyer_visited → buyer_paid → seller_paid → transferred
  */
@@ -76,7 +77,8 @@ class SubscriptionSaleService
     }
 
     /**
-     * Default: active listings (own ones included, flagged is_mine). mine=1: the caller's own, any status but withdrawn.
+     * Default: active listings (own ones included, flagged is_mine). mine=1: the caller's own, any status but withdrawn
+     * (payout=open: only the sold ones whose money they haven't confirmed yet).
      */
     public function listings(User $viewer, array $filters, int $perPage)
     {
@@ -84,7 +86,8 @@ class SubscriptionSaleService
 
         return SubscriptionSale::with(self::relations())
             ->when($mine,
-                fn ($q) => $q->where('seller_id', $viewer->id)->where('status', '!=', SubscriptionSaleStatusEnum::CANCELLED),
+                fn ($q) => $q->where('seller_id', $viewer->id)->where('status', '!=', SubscriptionSaleStatusEnum::CANCELLED)
+                    ->when(($filters['payout'] ?? null) === 'open', fn ($p) => $p->payoutOpen()),
                 fn ($q) => $q->where('status', SubscriptionSaleStatusEnum::LISTED)
                     ->whereHas('gym', fn ($g) => $g->visible()->where('sale_enabled', true)))
             ->when($filters['area_id'] ?? null, fn ($q, $v) => $q->whereHas('gym', fn ($g) => $g->where('region_id', $v)))
@@ -330,7 +333,7 @@ class SubscriptionSaleService
 
     /**
      * The buyer approved the amount: the plan moves to the buyer (same dates, same freeze state)
-     * and the seller is told to collect their money at the gym, which then marks Seller paid.
+     * and the seller is told to collect their money at the gym (SellerPayoutService).
      */
     public function transfer(Booking $booking): void
     {
@@ -350,32 +353,6 @@ class SubscriptionSaleService
             'seller_net' => (int) round($sale->sellerNet())];
         Notifier::users($sale->buyer, 'resale_activated', $params, $opts);
         Notifier::users($sale->seller, 'resale_seller_payout', $params, $opts);
-    }
-
-    /**
-     * The gym handed the seller their money (price − seller fee): the sale is closed.
-     */
-    public function markSellerPaid(SubscriptionSale $sale, User $by): int
-    {
-        return DB::transaction(function () use ($sale, $by) {
-            $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->whereKey($sale->id)->lockForUpdate()->first();
-            if ($sale->status === SubscriptionSaleStatusEnum::PAID) {
-                throw new BusinessException(__('Waiting for the buyer to approve the amount.'));
-            }
-            if ($sale->status !== SubscriptionSaleStatusEnum::COMPLETED || $sale->seller_paid_at) {
-                throw new BusinessException(__('This request was already handled.'));
-            }
-
-            $sale->update(['seller_paid_at' => now(), 'seller_confirmed_at' => now()]);
-            $this->requests->close($sale, GymRequestStatusEnum::CONFIRMED, $by);
-
-            Notifier::users($sale->seller, 'resale_completed_seller', [
-                'plan' => Notifier::label('enums.' . $sale->subscription->type->value), 'gym' => Notifier::name($sale->gym),
-                'price' => (int) round((float) $sale->agreed_price),
-            ], ['subject' => $sale, 'suffix' => 'paid', 'collapse' => 'listing-' . $sale->id, 'data' => ['listing_id' => $sale->id]]);
-
-            return (int) round($sale->sellerNet());
-        });
     }
 
     /**

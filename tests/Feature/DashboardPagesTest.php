@@ -188,6 +188,16 @@ class DashboardPagesTest extends TestCase
             ->assertSee(egp($sale->platform_fee));
         $this->actingAs(User::where('type', UserTypeEnum::TRAINEE)->first())->get('/admin/plans/resales')->assertForbidden();
 
+        // a seller who says they weren't paid: listed, and settled by hand
+        $sale->update(['status' => 'completed', 'transferred_at' => now(), 'seller_paid_at' => now(), 'seller_confirmed_at' => null,
+            'payout_disputed_at' => now(), 'payout_dispute_reason' => 'Nobody paid me']);
+        $this->actingAs($admin)->get('/admin/plans/resales?payout=disputed')->assertOk()->assertSee('Nobody paid me')
+            ->assertSee(route('Admin.plans.resales.payout', ['sale' => $sale, 'paid' => 0]), false);
+        $this->actingAs(User::where('type', UserTypeEnum::TRAINEE)->first())->postJson("/admin/plans/resales/{$sale->id}/payout?paid=1")->assertForbidden();
+        $this->actingAs($admin)->postJson("/admin/plans/resales/{$sale->id}/payout?paid=1")->assertOk();
+        $this->assertNotNull($sale->fresh()->seller_confirmed_at);
+        $this->actingAs($admin)->postJson("/admin/plans/resales/{$sale->id}/payout?paid=0")->assertStatus(409);
+
         // Commissions: freeze, resale and renewal groups, validated
         $this->actingAs($admin)->get('/admin/settings/commissions')->assertOk()
             ->assertSee('name="freeze_packages"', false)->assertSee('name="resale_min_accept_percent"', false)
