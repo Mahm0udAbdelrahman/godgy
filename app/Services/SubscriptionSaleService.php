@@ -312,7 +312,9 @@ class SubscriptionSaleService
         $opts = ['subject' => $sale, 'suffix' => (string) ($offer?->id ?? $buyer->id), 'collapse' => 'listing-' . $sale->id,
             'data' => ['listing_id' => $sale->id, 'request_id' => $request->id]];
         Notifier::users($sale->seller, 'listing_reserved', $params, $opts);
-        Notifier::users($buyer, 'listing_reserved_buyer', $params, $opts);
+        // the buyer's own offer reserved it: a receipt in the bell that opens the activation booking
+        Notifier::users($buyer, 'listing_reserved_buyer', $params,
+            array_replace_recursive($opts, ['data' => ['booking_id' => $booking->id]]));
         Notifier::gym($sale->gym, 'resale_reserved', $params, $opts + ['id' => $request->id]);
 
         return $booking;

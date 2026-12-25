@@ -714,6 +714,18 @@ class PlatformFlowTest extends TestCase
         $this->getJson(self::API . "/market/listings/{$listingId}")->assertJsonPath('data.status', 'reserved')
             ->assertJsonPath('data.purchase.code', $purchase['code']);
         $this->getJson(self::API . '/bookings?tab=upcoming')->assertJsonFragment(['id' => $purchase['booking_id'], 'kind' => 'resale', 'amount' => 294]);
+        // the buyer keeps a bell-only receipt with the code; it opens that booking
+        $notice = $buyer->notifications()->where('data->type', 'listing_reserved')->get();
+        $this->assertCount(1, $notice);
+        $notice = $notice->first()->data;
+        $this->assertSame('/trainee/bookings', $notice['deep_link']);
+        $this->assertSame($purchase['booking_id'], $notice['data']['booking_id']);
+        $this->assertSame($listingId, $notice['data']['listing_id']);
+        foreach (['ar', 'en'] as $lang) {
+            $this->assertStringContainsString((string) $purchase['code'], $notice["body_$lang"]);
+            $this->assertStringContainsString('294', $notice["body_$lang"]);
+        }
+        $this->assertFalse(config('notifications.types.listing_reserved_buyer.push'));
 
         // the gym's card: buyer pays 294, seller gets 272, gym keeps 14 + 8, GODGY takes 10 % of 280 = 28 from the package
         Sanctum::actingAs($this->reception);
