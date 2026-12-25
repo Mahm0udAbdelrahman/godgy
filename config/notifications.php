@@ -102,7 +102,7 @@ return [
         'listing_trial_used'           => ['to' => 'trainee', 'prio' => 'low', 'link' => '/trainee/market'],
         'resale_trial'                 => ['to' => 'gym', 'prio' => 'normal', 'perm' => 'confirm_entry_cash', 'link' => '/owner/reception'],
         'listing_reserved'             => ['to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
-        'listing_reserved_buyer'       => ['type' => 'listing_reserved', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/bookings'],
+        'listing_reserved_buyer'       => ['type' => 'listing_reserved', 'to' => 'trainee', 'prio' => 'low', 'push' => false, 'receipt' => true, 'link' => '/trainee/bookings'],
         'resale_reserved'              => ['to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_freeze_resale', 'link' => '/owner/requests/{id}/sale'],
         'resale_activated'             => ['type' => 'resale_completed', 'to' => 'trainee', 'prio' => 'normal', 'link' => '/trainee/plan'],
         'resale_seller_payout'         => ['type' => 'resale_buyer_paid', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
