@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  *     the commission (round(cash × rate)) is taken from the owner's package now
  *  2. the trainee approves the amount  -> booking "completed", operation "approved" (closes it)
  *     or disputes it                   -> booking "disputed", operation "disputed", commission refunded
+ *  3. the admin settles a dispute       -> "completed" with the amount really paid (commission taken on it),
+ *     or "cancelled" when nothing was paid
  */
 class CashPaymentService
 {
@@ -139,15 +141,7 @@ class CashPaymentService
             }
 
             $payment->update(['status' => CashPaymentStatusEnum::CONFIRMED, 'trainee_responded_at' => now()]);
-            $booking->update(['status' => BookingStatusEnum::COMPLETED]);
-
-            if ($booking->subscription_id) {
-                $this->activateSubscription($booking->subscription);
-            }
-            // a resale: the buyer's approval moves the plan to them
-            if ($booking->subscription_sale_id) {
-                app(SubscriptionSaleService::class)->transfer($booking);
-            }
+            $this->complete($booking);
         });
 
         $amount = (int) round((float) ($this->latestFor($booking)?->amount_received ?? $booking->price));
@@ -204,6 +198,73 @@ class CashPaymentService
         ], $opts);
 
         return $booking->fresh(\App\Services\Api\BookingService::relations());
+    }
+
+    /**
+     * The admin settles a disputed amount with what the trainee really paid. More than 0: the visit is
+     * completed and what was bought starts, exactly as if the trainee had approved it, and the commission
+     * on that amount is taken again (even below a zero balance: the gym has the cash). 0: nothing was
+     * paid, so the booking is cancelled and nothing is taken.
+     */
+    public function settleDispute(Booking $booking, User $admin, int $amount): Booking
+    {
+        return DB::transaction(function () use ($booking, $admin, $amount) {
+            $booking = Booking::with(['gym.owner', 'trainee', 'gymService.service', 'gymOffer', 'sale', 'subscription'])
+                ->whereKey($booking->id)->lockForUpdate()->first();
+            if ($booking->status !== BookingStatusEnum::DISPUTED) {
+                throw new BusinessException(__('This dispute was already settled.'));
+            }
+
+            $payment = $this->latestFor($booking);
+            // a resale's total is split between the seller, the gym and GODGY: it is paid in full or not at all
+            if ($amount > 0 && $booking->sale && $amount !== (int) round($booking->sale->buyerTotal())) {
+                throw BusinessException::field('amount', __('A resale is settled with its full total (EGP :amount) or as not paid.',
+                    ['amount' => (int) round($booking->sale->buyerTotal())]));
+            }
+            if ($amount > 0 && ! $payment) {
+                throw new BusinessException(__('No cash recorded for this booking yet.'));
+            }
+
+            $booking->update(['dispute_settled_amount' => $amount, 'dispute_resolved_at' => now(), 'dispute_resolved_by' => $admin->id]);
+
+            if ($amount > 0) {
+                [$rate, $commission] = $this->commission->forBooking($booking, $amount);
+                $payment->update(['status' => CashPaymentStatusEnum::CONFIRMED, 'amount_received' => $amount,
+                    'commission_rate' => $rate, 'commission_amount' => $commission]);
+                $this->wallet->deductCommission($booking->gym, $commission, $payment,
+                    __(':type — :name', ['type' => $this->ledgerType($booking)->label(), 'name' => $booking->trainee?->name]),
+                    $this->ledgerType($booking), true);
+                $this->complete($booking);
+            } else {
+                app(\App\Services\Api\BookingService::class)->release($booking);
+                if ($booking->subscription_sale_id) {
+                    app(SubscriptionSaleService::class)->buyerCancelled($booking, unpaid: true);
+                }
+            }
+
+            $key    = $amount > 0 ? 'dispute_resolved_paid' : 'dispute_resolved_unpaid';
+            $params = ['booking' => $booking->id, 'gym' => Notifier::name($booking->gym), 'trainee' => (string) $booking->trainee?->name,
+                'amount' => $amount, 'commission' => $amount > 0 ? (int) round((float) $payment->commission_amount) : 0];
+            $opts   = ['subject' => $booking, 'data' => ['booking_id' => $booking->id, 'amount' => $amount]];
+            Notifier::handled('cash_disputed', $booking, $admin);
+            Notifier::users($booking->trainee, $key . '_trainee', $params, $opts);
+            Notifier::gym($booking->gym, $key . '_gym', $params, $opts + ['branch_id' => $booking->branch_id]);
+
+            return $booking;
+        });
+    }
+
+    /** The cash is agreed: the visit is done, a bought plan starts, a resold one moves to the buyer. */
+    private function complete(Booking $booking): void
+    {
+        $booking->update(['status' => BookingStatusEnum::COMPLETED]);
+
+        if ($booking->subscription_id) {
+            $this->activateSubscription($booking->subscription);
+        }
+        if ($booking->subscription_sale_id) {
+            app(SubscriptionSaleService::class)->transfer($booking);
+        }
     }
 
     public function activateSubscription(Subscription $subscription): void

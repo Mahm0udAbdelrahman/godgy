@@ -22,7 +22,7 @@ class TicketController extends Controller
 
     public function index(Request $request)
     {
-        return $this->paginated($request->user()->tickets()->latest()->paginate($this->perPage()), TicketResource::class);
+        return $this->paginated($request->user()->tickets()->with('lastMessage')->latest('updated_at')->latest('id')->paginate($this->perPage()), TicketResource::class);
     }
 
     public function store(TicketRequest $request)

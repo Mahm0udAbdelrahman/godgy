@@ -25,6 +25,36 @@
             <strong>{{ __('The trainee disputed this booking') }}</strong>
             @if ($booking->dispute_reason)<div>{{ $booking->dispute_reason }}</div>@endif
         </div>
+        @can('bookings-update')
+            @php
+                $recorded = (int) round((float) ($booking->payments->first()?->amount_received ?? $booking->price));
+                $resale   = $booking->sale ? (int) round($booking->sale->buyerTotal()) : null;
+            @endphp
+            <section class="g-panel" aria-labelledby="settle-title">
+                <div class="g-panel__head"><h2 class="g-h2" id="settle-title">{{ __('Settle the dispute') }}</h2></div>
+                <div class="g-panel__body g-stack">
+                    <p>{{ __('Check with the trainee and the gym first. The booking closes with the amount really paid, the commission is taken on it, and both sides are told.') }}</p>
+                    <form method="post" action="{{ route('Admin.bookings.dispute', $booking) }}" class="g-stack" style="gap:12px">
+                        @csrf
+                        <label for="settle-amount">{{ __('Amount really paid (EGP)') }}</label>
+                        <input class="g-input g-ltr" id="settle-amount" name="amount" type="number" min="1" step="1" required
+                               value="{{ $resale ?? old('amount', $recorded) }}" @readonly($resale !== null) @error('amount') aria-invalid="true" @enderror>
+                        <button class="g-btn g-btn--primary">{{ __('Close with this amount') }}</button>
+                    </form>
+                    @error('amount')<div class="g-cell-note" role="alert">{{ $message }}</div>@enderror
+                    @if ($resale !== null)<div class="g-cell-note">{{ __('A resale is paid in full or not at all.') }}</div>@endif
+                    <div class="g-actions">
+                        <button type="button" class="g-btn g-btn--ghost"
+                                data-action="{{ route('Admin.bookings.dispute', ['booking' => $booking, 'amount' => 0]) }}"
+                                data-confirm="{{ __('Cancel this booking as not paid? A plan bought with it will not start.') }}"
+                                data-confirm-title="{{ __('Nothing was paid') }}"
+                                data-done="{{ __('Booking cancelled — both sides were told.') }}"
+                                data-failed="{{ __('Couldn’t settle the dispute. Try again.') }}"
+                                data-reload>{{ __('Nothing was paid') }}</button>
+                    </div>
+                </div>
+            </section>
+        @endcan
     @endif
 
     <div class="g-grid g-grid--2">
@@ -53,6 +83,10 @@
                         @endif
                         @if ($booking->disputed_at)
                             <x-dashboard.fact :label="__('Disputed at')" class="g-ltr">{{ $at($booking->disputed_at) }}</x-dashboard.fact>
+                        @endif
+                        @if ($booking->dispute_resolved_at)
+                            <x-dashboard.fact :label="__('Dispute settled at')" class="g-ltr">{{ $at($booking->dispute_resolved_at) }}</x-dashboard.fact>
+                            <x-dashboard.fact :label="__('Settled amount')" class="is-money">{{ egp($booking->dispute_settled_amount) }}</x-dashboard.fact>
                         @endif
                     </tbody>
                 </table>

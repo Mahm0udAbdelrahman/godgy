@@ -356,12 +356,14 @@ class SubscriptionSaleService
     }
 
     /**
-     * The buyer cancelled the activation booking before paying: the listing goes back to the market.
+     * The buyer cancelled the activation booking before paying, or an admin settled their dispute as
+     * not paid ($unpaid): the listing goes back to the market.
      */
-    public function buyerCancelled(Booking $booking): void
+    public function buyerCancelled(Booking $booking, bool $unpaid = false): void
     {
         $sale = SubscriptionSale::with(['gym', 'subscription', 'seller'])->whereKey($booking->subscription_sale_id)->lockForUpdate()->first();
-        if (! $sale || $sale->status !== SubscriptionSaleStatusEnum::RESERVED || $sale->booking_id !== $booking->id) {
+        $expected = $unpaid ? SubscriptionSaleStatusEnum::PAID : SubscriptionSaleStatusEnum::RESERVED;
+        if (! $sale || $sale->status !== $expected || $sale->booking_id !== $booking->id) {
             return;
         }
         $attempt = $sale->negotiation_offer_id ?? $sale->buyer_id;

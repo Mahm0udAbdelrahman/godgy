@@ -24,7 +24,9 @@ class TicketResource extends JsonResource
                 'is_admin'   => $m->is_admin,
                 'created_at' => F::timestamp($m->created_at),
             ])),
+            'last_message' => $this->whenLoaded('lastMessage', fn () => $this->lastMessage?->message),
             'created_at' => F::timestamp($this->created_at),
+            'updated_at' => F::timestamp($this->updated_at),
         ];
     }
 }

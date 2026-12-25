@@ -21,6 +21,11 @@ class SupportTicket extends Model
 
     public function messages()
     {
-        return $this->hasMany(TicketMessage::class);
+        return $this->hasMany(TicketMessage::class)->orderBy('id');
+    }
+
+    public function lastMessage()
+    {
+        return $this->hasOne(TicketMessage::class)->latestOfMany();
     }
 }

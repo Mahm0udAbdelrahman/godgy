@@ -90,8 +90,9 @@ class MarketController extends Controller
      */
     public function reportPayout(Request $request, int $listing, SellerPayoutService $payouts)
     {
-        $data = $request->validate(['reason' => 'nullable|string|max:255']);
-        $sale = $payouts->report($request->user(), $this->find($listing), $data['reason'] ?? null);
+        $data = $request->validate(['reason' => 'nullable|string|max:255', 'received_amount' => 'nullable|integer|min:1']);
+        $sale = $payouts->report($request->user(), $this->find($listing), $data['reason'] ?? null,
+            isset($data['received_amount']) ? (int) $data['received_amount'] : null);
 
         return $this->data(new ListingResource($sale->load(SubscriptionSaleService::relations())), __('Reported — the GODGY team will follow up with the gym.'));
     }

@@ -855,6 +855,123 @@ class PlatformFlowTest extends TestCase
     }
 
     /**
+     * An admin settles a disputed amount: with what was really paid (commission on it, the plan starts),
+     * or as nothing paid (cancelled, nothing taken).
+     */
+    public function test_admin_settles_a_disputed_amount(): void
+    {
+        $gym      = $this->approvedGym();
+        $payments = app(\App\Services\CashPaymentService::class);
+        $before   = $this->balance();
+        $told     = fn (User $u) => $u->notifications()->where('data->type', 'dispute_resolved')->count();
+        $dispute  = function (int $serviceId, int $cash) use ($gym) {
+            Sanctum::actingAs($this->trainee);
+            $id = $this->book($serviceId)->assertCreated()->json('data.id');
+            Sanctum::actingAs($this->reception);
+            $this->postJson(self::API . "/owner/reception/{$id}/confirm", ['gym_id' => $gym->id, 'amount_received' => $cash])->assertOk();
+            Sanctum::actingAs($this->trainee);
+            $this->postJson(self::API . "/bookings/{$id}/dispute", ['reason' => 'wrong'])->assertOk()->assertJsonPath('data.settled_amount', null);
+
+            return \App\Models\Booking::findOrFail($id);
+        };
+
+        // a plan: 600 recorded, 500 really paid: it starts, and the commission is on 500
+        $plan = $dispute($this->monthlyId, 600);
+        $this->assertEquals($before, $this->balance());
+        Sanctum::actingAs($this->admin);
+        $payments->settleDispute($plan, $this->admin, 500);
+        Sanctum::actingAs($this->trainee);
+        $this->assertEquals($before - 50, $this->balance());
+        $this->assertSame('active', $plan->fresh()->subscription->status->value);
+        $this->getJson(self::API . "/bookings/{$plan->id}")->assertJsonPath('data.status', 'completed')->assertJsonPath('data.settled_amount', 500);
+        $this->assertSame(1, $told($this->trainee));
+        $this->assertSame(1, $told($this->owner));
+        $this->assertSame(0, \App\Models\AdminNotification::where('type', 'cash_disputed')->whereNull('handled_at')->count());
+        $this->assertEquals(50, \App\Models\PlatformTransaction::where('reference_type', $plan->payments->first()->getMorphClass())->sum('amount'));
+
+        // settled once only
+        try {
+            $payments->settleDispute($plan, $this->admin, 0);
+            $this->fail('A settled dispute was settled again.');
+        } catch (\App\Exceptions\BusinessException $e) {
+            $this->assertSame(409, $e->status);
+        }
+        $this->assertEquals($before - 50, $this->balance());
+
+        // a visit nobody paid for: cancelled, nothing taken
+        $visit = $dispute($this->dayPassId, 60);
+        $payments->settleDispute($visit, $this->admin, 0);
+        $this->assertSame('cancelled', $visit->fresh()->status->value);
+        $this->assertEquals($before - 50, $this->balance());
+    }
+
+    /** A disputed resale: only its full total moves the plan; not paid puts the listing back. */
+    public function test_admin_settles_a_disputed_resale(): void
+    {
+        $gym      = $this->approvedGym();
+        $payments = app(\App\Services\CashPaymentService::class);
+        $buyer    = User::create(['name' => 'Buyer', 'email' => 'b@test.test', 'password' => 'password', 'type' => UserTypeEnum::TRAINEE]);
+        $plan     = $this->planToSell();
+        Sanctum::actingAs($this->trainee);
+        $id = $this->postJson(self::API . "/subscriptions/{$plan->id}/sell", ['asking_price' => 280])->assertOk()->json('data.listing_id');
+        $dispute = function () use ($gym, $buyer, $id) {
+            Sanctum::actingAs($buyer);
+            $booking = $this->postJson(self::API . "/market/listings/{$id}/negotiate", ['offered_price' => 280])->assertOk()->json('data.purchase.booking_id');
+            Sanctum::actingAs($this->reception);
+            $this->postJson(self::API . "/owner/reception/{$booking}/confirm", ['gym_id' => $gym->id, 'amount_received' => 294])->assertOk();
+            Sanctum::actingAs($buyer);
+            $this->postJson(self::API . "/bookings/{$booking}/dispute")->assertOk();
+
+            return \App\Models\Booking::findOrFail($booking);
+        };
+        $balance = $this->balance();
+
+        $first = $dispute();
+        try {
+            $payments->settleDispute($first, $this->admin, 200);
+            $this->fail('A resale was settled with part of its total.');
+        } catch (\App\Exceptions\BusinessException $e) {
+            $this->assertSame(422, $e->status);
+        }
+        $this->assertSame('disputed', $first->fresh()->status->value);
+        $payments->settleDispute($first, $this->admin, 0);
+        $sale = \App\Models\SubscriptionSale::findOrFail($id);
+        $this->assertSame('listed', $sale->status->value);
+        $this->assertNull($sale->buyer_id);
+        $this->assertSame('cancelled', $first->fresh()->status->value);
+        $this->assertEquals($balance, $this->balance());
+
+        $second = $dispute();
+        $payments->settleDispute($second, $this->admin, 294);
+        $this->assertSame('completed', $sale->fresh()->status->value);
+        $this->assertSame('to_pay', $sale->fresh()->payoutStatus()->value);
+        $this->assertSame(1, Subscription::where('trainee_id', $buyer->id)->where('status', 'active')->count());
+        $this->assertEquals($balance - 14, $this->balance());   // 5% of 280
+    }
+
+    /** A seller who got part of their money says how much; the gym then owes the rest. */
+    public function test_seller_reports_a_partial_payout(): void
+    {
+        $gym  = $this->approvedGym();
+        $sale = $this->soldPlan($gym);
+        $url  = self::API . "/market/listings/{$sale->id}/payout";
+        $net  = (int) round($sale->sellerNet());
+        $this->handOver($gym);
+
+        Sanctum::actingAs($this->trainee);
+        $this->postJson("$url/report", ['received_amount' => $net])->assertStatus(422)->assertJsonValidationErrors('received_amount');
+        $this->postJson("$url/report", ['received_amount' => 0])->assertStatus(422);
+        $this->postJson("$url/report", ['reason' => 'Less', 'received_amount' => 100])->assertOk()
+            ->assertJsonPath('data.payout.amount', $net)->assertJsonPath('data.payout.received_amount', 100);
+        $this->assertStringContainsString('100', $this->owner->notifications()->where('data->type', 'resale_payout_disputed')->first()->data['body_en']);
+
+        app(\App\Services\SellerPayoutService::class)->settle($sale, $this->admin, false);
+        $this->assertStringContainsString((string) ($net - 100), $this->owner->notifications()->where('data->type', 'resale_payout_settled')->first()->data['body_en']);
+        Sanctum::actingAs($this->reception);
+        $this->getJson(self::API . "/owner/payouts?gym_id={$gym->id}")->assertJsonPath('data.payouts.0.received_amount', 100);
+    }
+
+    /**
      * The gym never marks the money as paid: the seller can report it already. The gym can still pay
      * and mark it; paid without marking it, the seller closes the sale themself.
      */

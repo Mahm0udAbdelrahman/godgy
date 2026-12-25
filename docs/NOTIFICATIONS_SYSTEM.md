@@ -280,6 +280,7 @@ guard still applies — a trainee link on an owner account goes home.
 | `/owner/marketing` | Marketing (my ads) | ad live / rejected / expiring |
 | `/owner/ratings` | Gym ratings | new review |
 | `/owner/more` | More tab | staff permissions changed |
+| `/support/{id}` | a support conversation (both sides) | support replied |
 | `/notifications`, `/owner/notifications` | the bell list | no specific target |
 
 Pushed screens that take `route_args` objects (e.g. `/rate-visit`,

@@ -11,6 +11,7 @@ class Booking extends Model
     protected $fillable = [
         'code', 'trainee_id', 'gym_id', 'branch_id', 'gym_service_id', 'gym_offer_id', 'negotiation_offer_id',
         'booking_date', 'tier', 'window_starts_at', 'window_ends_at', 'price', 'status', 'subscription_id', 'subscription_sale_id', 'resale_trial_id', 'checked_in_at', 'cash_confirmed_at', 'cancelled_at', 'disputed_at', 'dispute_reason',
+        'dispute_settled_amount', 'dispute_resolved_at', 'dispute_resolved_by',
     ];
 
     protected $casts = [
@@ -21,6 +22,8 @@ class Booking extends Model
         'checked_in_at' => 'datetime',
         'cash_confirmed_at' => 'datetime',
         'disputed_at' => 'datetime',
+        'dispute_settled_amount' => 'integer',
+        'dispute_resolved_at' => 'datetime',
         'cancelled_at' => 'datetime',
     ];
 

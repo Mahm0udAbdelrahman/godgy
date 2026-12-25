@@ -69,6 +69,7 @@
                                 @if ($payout = $s->payoutStatus())
                                     <div class="g-cell-note">{{ $payout->label() }}@if ($s->seller_paid_at) · <span class="g-ltr">{{ admin_time($s->seller_paid_at) }}</span>@elseif ($payout === SellerPayoutStatusEnum::DISPUTED) · {{ __('Seller not paid yet') }}@endif</div>
                                     @if ($payout === SellerPayoutStatusEnum::DISPUTED && $s->payout_dispute_reason)<div class="g-cell-note">“{{ $s->payout_dispute_reason }}”</div>@endif
+                                    @if ($s->payout_received_amount && $s->seller_confirmed_at === null)<div class="g-cell-note">{{ __('Got :got of :net — :owed left', ['got' => egp($s->payout_received_amount), 'net' => egp($s->sellerNet()), 'owed' => egp($s->sellerOwed())]) }}</div>@endif
                                     @if (in_array($payout, [SellerPayoutStatusEnum::DISPUTED, SellerPayoutStatusEnum::AWAITING_SELLER], true))
                                         @can('bookings-update')
                                             @php($net = egp($s->sellerNet()))
@@ -82,7 +83,7 @@
                                                         data-reload>{{ __('Seller was paid') }}</button>
                                                 <button type="button" class="g-btn g-btn--ghost g-btn--sm"
                                                         data-action="{{ route('Admin.plans.resales.payout', ['sale' => $s, 'paid' => 0]) }}"
-                                                        data-confirm="{{ __('Send it back to :gym to pay :seller :amount?', ['gym' => $s->gym?->name_ar ?: $s->gym?->name_en, 'seller' => $s->seller?->name, 'amount' => $net]) }}"
+                                                        data-confirm="{{ __('Send it back to :gym to pay :seller :amount?', ['gym' => $s->gym?->name_ar ?: $s->gym?->name_en, 'seller' => $s->seller?->name, 'amount' => egp($s->sellerOwed())]) }}"
                                                         data-confirm-title="{{ __("Seller wasn't paid") }}"
                                                         data-done="{{ __('Back to the gym — it must pay the seller.') }}"
                                                         data-failed="{{ __('Couldn’t settle the payout. Try again.') }}"

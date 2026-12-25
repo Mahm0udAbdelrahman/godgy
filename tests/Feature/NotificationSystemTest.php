@@ -252,6 +252,45 @@ class NotificationSystemTest extends TestCase
         $this->actingAs($this->admin)->getJson('/admin/notifications?status=open')->assertJsonPath('meta.total', 0);
     }
 
+    /** Support: the person writes, the team answers from the dashboard, a closed ticket reopens. */
+    public function test_support_conversation(): void
+    {
+        $open = fn () => AdminNotification::open()->where('type', 'support_message')->count();
+        Sanctum::actingAs($this->trainee);
+        $this->postJson(self::API . '/tickets', ['message' => 'Hi'])->assertStatus(422)->assertJsonValidationErrors('subject');
+        $id = $this->postJson(self::API . '/tickets', ['subject' => 'Payment', 'message' => 'I paid twice'])
+            ->assertCreated()->assertJsonPath('data.status', 'open')->assertJsonPath('data.messages.0.is_admin', false)->json('data.id');
+        $this->postJson(self::API . "/tickets/{$id}/reply", ['message' => 'Any news?'])->assertOk()->assertJsonCount(2, 'data.messages');
+        $this->assertSame(1, $open());   // one item for the round
+        $item = AdminNotification::where('type', 'support_message')->sole();
+        $this->assertStringContainsString('Any news?', $item->body_en);
+        $this->assertStringContainsString("ticket={$id}", $item->link());
+
+        // the team answers: the item is handled and the person is told, with a link to the conversation
+        $this->actingAs($this->admin)->get("/admin/tickets?ticket={$id}")->assertOk()->assertSee('I paid twice');
+        $this->actingAs($this->admin)->post("/admin/tickets/{$id}/reply", ['message' => 'We are checking'])->assertRedirect();
+        $this->assertSame(0, $open());
+        $row = DatabaseNotification::where('notifiable_id', $this->trainee->id)->where('data->type', 'ticket_replied')->sole();
+        $this->assertSame("/support/{$id}", $row->data['deep_link']);
+
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . '/tickets')->assertOk()->assertJsonPath('data.data.0.status', 'answered')->assertJsonPath('data.data.0.last_message', 'We are checking');
+        $this->actingAs($this->admin)->deleteJson("/admin/tickets/{$id}")->assertOk();
+
+        // closed: the team can't answer, the person can, and that is a new item for the team
+        $this->actingAs($this->admin)->postJson("/admin/tickets/{$id}/reply", ['message' => 'x'])->assertStatus(409);
+        Sanctum::actingAs($this->trainee);
+        $this->getJson(self::API . "/tickets/{$id}")->assertJsonPath('data.status', 'closed');
+        $this->postJson(self::API . "/tickets/{$id}/reply", ['message' => 'Still wrong'])->assertOk()->assertJsonPath('data.status', 'open');
+        $this->assertSame(1, $open());
+
+        // nobody else's
+        Sanctum::actingAs($this->owner);
+        $this->getJson(self::API . "/tickets/{$id}")->assertForbidden();
+        $this->postJson(self::API . "/tickets/{$id}/reply", ['message' => 'x'])->assertForbidden();
+        $this->getJson(self::API . '/tickets')->assertJsonCount(0, 'data.data');
+    }
+
     public function test_quiet_hours_and_registry(): void
     {
         $this->assertNull(QuietHours::until(Carbon::parse('2026-11-21 08:00:00', 'UTC')));                 // 10:00 Cairo

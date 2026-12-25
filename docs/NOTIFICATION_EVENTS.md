@@ -77,7 +77,7 @@ trainee approves the amount.
 | `cash_approved` | `POST /bookings/{id}/approve-cash` → `completed` | 🏋️ (`confirm_entry_cash`) | I only *(push optional — reception is polling `…/operation`)* | ⚪ | Amount approved / المتدرب وافق | Ahmed M. approved EGP 65 — operation closed. | `/owner/reception` |
 | `cash_disputed` | `POST /bookings/{id}/dispute` → `disputed` | 🏋️ (`confirm_entry_cash`) | P | 🔴 | Amount disputed / المتدرب اعترض على المبلغ | Ahmed M. disputed the EGP 65 for today's visit. *(reason)* The GODGY team will contact you. | `/owner/reception` |
 | `cash_disputed` | same | 🛡️ | A + E digest | 🔴 | Dispute to review / نزاع محتاج مراجعة | Booking #812 at Power Zone — EGP 65, commission EGP 7 already taken. Reason: "…". | admin `/disputes/{bookingId}` |
-| `dispute_resolved` *(needs admin endpoint)* | admin rules on a dispute | 🧍 + 🏋️ | P | 🟡 | Dispute closed / النزاع اتقفل | We reviewed booking #812: *(outcome; refund of commission if any)*. | `/trainee/past-bookings` · `/owner/ledger` |
+| `dispute_resolved` | admin settles a dispute (amount paid, or nothing paid) | 🧍 + 🏋️ | P | 🟡 | Dispute closed / النزاع اتقفل | We reviewed booking #812: *(outcome; refund of commission if any)*. | `/trainee/past-bookings` · `/owner/ledger` |
 | `rate_visit` | cron: 1 h after `completed`, not reviewed | 🧍 | P | ⚪ | How was Power Zone? / قيّم زيارتك | Rate today's visit — it takes 10 seconds and only the gym sees it. | `/trainee/bookings` |
 
 > Ties to decision §9.1 (commission timing). If commission is debited at confirm,
