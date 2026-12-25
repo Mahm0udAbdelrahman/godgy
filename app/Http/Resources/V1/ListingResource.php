@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\V1;
 
+use App\Enums\SellerPayoutStatusEnum;
 use App\Enums\SubscriptionSaleStatusEnum;
 use App\Support\ApiFormat as F;
 use Illuminate\Http\Request;
@@ -44,8 +45,14 @@ class ListingResource extends JsonResource
             'seller_fee'      => $mine ? $sellerFee : null,
             'seller_gets'     => $mine ? $agreed - $sellerFee : null,
             // sold, money not handed over yet: «استلم X ج.م من الجيم»
-            'seller_payout_pending' => $mine && $this->status === SubscriptionSaleStatusEnum::COMPLETED
-                && $this->isBookingStyle() && $this->seller_paid_at === null,
+            'seller_payout_pending' => $mine && in_array($this->payoutStatus(), SellerPayoutStatusEnum::open(), true) && $this->seller_paid_at === null,
+            // the seller's money: to_pay → awaiting_seller (they confirm or report) → received / disputed
+            'payout'          => $mine && $this->payoutStatus() ? [
+                'status'      => $this->payoutStatus()->value,
+                'amount'      => $agreed - $sellerFee,
+                'paid_at'     => F::timestamp($this->seller_paid_at),
+                'disputed_at' => $this->payoutStatus() === SellerPayoutStatusEnum::DISPUTED ? F::timestamp($this->payout_disputed_at) : null,
+            ] : null,
             // the buyer's side, while reserved for them: go to the gym and pay
             'purchase'        => $buyer && in_array($this->status, [SubscriptionSaleStatusEnum::RESERVED, SubscriptionSaleStatusEnum::PAID], true)
                 ? self::purchase($this->resource) : null,

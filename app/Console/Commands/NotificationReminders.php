@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\Mail;
  *   --slot=frequent  every 15 min: booking reminder, cash approval reminders, rate the visit,
  *                    requests waiting, offers ended, admin SLA escalation
  *   --slot=morning   08:00: plan expiring / expired / activation pending, freeze starts / ends,
- *                    ad ends today, low balance, plans ending this week (Sunday), admin digest
+ *                    ad ends today, low balance, seller payouts not confirmed, plans ending this week (Sunday), admin digest
  *   --slot=evening   23:00: the gym's daily summary
  */
 class NotificationReminders extends Command
@@ -229,6 +229,9 @@ class NotificationReminders extends Command
         if ($now->isSunday()) {
             $this->plansEndingThisWeek($today);
         }
+
+        // resold plans: the seller hasn't confirmed their money, or the gym hasn't paid it
+        app(\App\Services\SellerPayoutService::class)->remind($today);
 
         $this->adminDigest();
     }

@@ -41,7 +41,7 @@ return [
         '/trainee/marketing', '/gym/{gymId}', '/my-reviews', '/owner/home', '/owner/requests',
         '/owner/requests/{id}/freeze', '/owner/requests/{id}/unfreeze', '/owner/requests/{id}/sale', '/owner/reception', '/owner/package',
         '/owner/ledger', '/owner/gyms/{gymId}/review', '/owner/switches', '/owner/offer', '/owner/marketing',
-        '/owner/ratings', '/owner/more', '/notifications', '/owner/notifications',
+        '/owner/ratings', '/owner/more', '/owner/payouts', '/notifications', '/owner/notifications',
     ],
 
     'types' => [
@@ -105,6 +105,15 @@ return [
         'resale_buyer_paid'            => ['to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
         'resale_completed_buyer'       => ['type' => 'resale_completed', 'to' => 'trainee', 'prio' => 'normal', 'link' => '/trainee/plan'],
         'resale_completed_seller'      => ['type' => 'resale_completed', 'to' => 'trainee', 'prio' => 'normal', 'link' => '/trainee/market'],
+        // the gym says it paid the seller: they confirm or report it (SellerPayoutService)
+        'resale_payout_confirm'        => ['to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
+        'resale_payout_reminder'       => ['type' => 'resale_payout_confirm', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
+        'resale_payout_received'       => ['to' => 'gym', 'prio' => 'normal', 'perm' => 'confirm_freeze_resale', 'link' => '/owner/payouts'],
+        'resale_payout_disputed'       => ['to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_freeze_resale', 'link' => '/owner/payouts'],
+        'resale_payout_settled_paid_seller'   => ['type' => 'resale_payout_settled', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
+        'resale_payout_settled_paid_gym'      => ['type' => 'resale_payout_settled', 'to' => 'gym', 'prio' => 'normal', 'perm' => 'confirm_freeze_resale', 'link' => '/owner/payouts'],
+        'resale_payout_settled_unpaid_seller' => ['type' => 'resale_payout_settled', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
+        'resale_payout_settled_unpaid_gym'    => ['type' => 'resale_payout_settled', 'to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_freeze_resale', 'link' => '/owner/payouts'],
         'resale_fee_recorded'          => ['type' => 'resale_completed', 'to' => 'gym', 'prio' => 'low', 'push' => false, 'perm' => 'top_up_package', 'link' => '/owner/ledger'],
         'resale_cancelled_buyer'       => ['type' => 'resale_cancelled', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
         'resale_cancelled_seller'      => ['type' => 'resale_cancelled', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/market'],
@@ -157,6 +166,8 @@ return [
         'admin.balance_empty'          => ['type' => 'balance_empty', 'to' => 'admin', 'prio' => 'normal', 'sla' => null, 'route' => 'Admin.finance.wallets'],
         'admin.cash_disputed'          => ['type' => 'cash_disputed', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => 'Admin.bookings.show'],
         'admin.resale_cancelled'       => ['type' => 'resale_cancelled', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => null],
+        'admin.resale_payout_disputed' => ['type' => 'resale_payout_disputed', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => 'Admin.plans.resales'],
+        'admin.resale_payout_late'     => ['type' => 'resale_payout_late', 'to' => 'admin', 'prio' => 'normal', 'sla' => 48, 'route' => 'Admin.plans.resales'],
         'admin.ad_submitted'           => ['type' => 'ad_submitted', 'to' => 'admin', 'prio' => 'normal', 'sla' => 24, 'route' => 'Admin.marketing_ads.index'],
         'admin.ad_submitted_transfer'  => ['type' => 'ad_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 4, 'route' => 'Admin.marketing_ads.index'],
         'admin.offer_submitted_transfer' => ['type' => 'offer_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 4, 'route' => 'Admin.marketing_ads.index'],

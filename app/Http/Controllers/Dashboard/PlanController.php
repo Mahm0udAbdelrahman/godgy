@@ -17,15 +17,19 @@ use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Validation\Rule;
 
 /**
- * Read-only views of the plans (client change request 2026-12, step 11): every subscription with
+ * Views of the plans (client change request 2026-12, step 11): every subscription with
  * its gym, status, window and check-in days; every freeze with its fee owed or paid; every resale
  * with its buyer, seller, fees and the platform fee. Guarded by the bookings permissions.
+ * Read-only, except a resale's seller payout the seller reported or never answered.
  */
 class PlanController extends Controller implements HasMiddleware
 {
     public static function middleware(): array
     {
-        return [new Middleware('permission:bookings-index')];
+        return [
+            new Middleware('permission:bookings-index'),
+            new Middleware('permission:bookings-update', only: ['settlePayout']),
+        ];
     }
 
     public function subscriptions(Request $request)
@@ -81,11 +85,14 @@ class PlanController extends Controller implements HasMiddleware
         $filters = $request->validate([
             'status' => ['nullable', Rule::enum(SubscriptionSaleStatusEnum::class)],
             'gym_id' => 'nullable|integer',
+            'payout' => 'nullable|in:open,disputed',
         ]);
 
         $sales = SubscriptionSale::with(['gym', 'seller', 'buyer', 'subscription'])
             ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
             ->when($filters['gym_id'] ?? null, fn ($q, $v) => $q->where('gym_id', $v))
+            ->when(($filters['payout'] ?? null) === 'open', fn ($q) => $q->payoutOpen())
+            ->when(($filters['payout'] ?? null) === 'disputed', fn ($q) => $q->payoutDisputed())
             ->latest('id')->paginate(20)->withQueryString();
 
         $platform = (float) SubscriptionSale::where('status', SubscriptionSaleStatusEnum::COMPLETED)->whereNotNull('booking_id')->sum('platform_fee');
@@ -93,7 +100,19 @@ class PlanController extends Controller implements HasMiddleware
         return view('dashboard.pages.plans.resales', [
             'sales' => $sales, 'filters' => $filters, 'gyms' => $this->gyms(),
             'statuses' => SubscriptionSaleStatusEnum::cases(), 'platform' => $platform,
+            'payoutsOpen' => SubscriptionSale::payoutOpen()->count(), 'payoutsDisputed' => SubscriptionSale::payoutDisputed()->count(),
         ]);
+    }
+
+    /**
+     * The admin checked with both sides: the seller was paid (closes the sale) or wasn't (back to the gym).
+     */
+    public function settlePayout(Request $request, SubscriptionSale $sale, \App\Services\SellerPayoutService $payouts)
+    {
+        $data = $request->validate(['paid' => 'required|boolean']);
+        $payouts->settle($sale, $request->user(), (bool) $data['paid']);
+
+        return $this->done($data['paid'] ? __('Settled as paid — the sale is closed.') : __('Back to the gym — it must pay the seller.'));
     }
 
     private function gyms()

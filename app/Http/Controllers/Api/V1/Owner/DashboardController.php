@@ -86,6 +86,18 @@ class DashboardController extends OwnerController
     }
 
     /**
+     * Seller payouts: money of resold plans the sellers haven't confirmed yet. The gym marks one paid
+     * with its pending request (`request_id`, POST /owner/requests/{id}/confirm).
+     */
+    public function payouts(Request $request, \App\Services\SellerPayoutService $payouts)
+    {
+        $request->validate(['gym_id' => 'required|integer']);
+        $gym = $this->gymFromRequest(StaffPermissionEnum::CONFIRM_FREEZE_RESALE->value);
+
+        return $this->data(['payouts' => $payouts->openAt($gym)]);
+    }
+
+    /**
      * Block a trainee from this gym (Orders tab).
      */
     public function block(Request $request, int $trainee)

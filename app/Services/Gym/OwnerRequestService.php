@@ -26,6 +26,7 @@ use App\Services\CashPaymentService;
 use App\Services\CommissionService;
 use App\Services\GymRequestService;
 use App\Services\Notifier;
+use App\Services\SellerPayoutService;
 use App\Services\SubscriptionSaleService;
 use App\Services\WalletService;
 use App\Support\ApiFormat as F;
@@ -38,7 +39,8 @@ use Illuminate\Support\Facades\DB;
  *  - membership: a trainee asking to join; no money moves
  *  - freeze / subscription: wait for the gym to collect the cash
  *  - resale: confirmed like a booking — confirm with the buyer's code takes the cash (platform fee
- *    from the package), the buyer approves and the plan moves; confirm again marks Seller paid.
+ *    from the package), the buyer approves and the plan moves; confirm again says the gym handed the
+ *    seller their money, and the seller confirms it (SellerPayoutService).
  *    A sale reserved before 2026-12-20 walks the old handover steps (advance)
  * A handled request answers 404 on GET and 409 on every write.
  */
@@ -53,6 +55,7 @@ class OwnerRequestService
         private CommissionService $commission,
         private ReceptionService $reception,
         private BookingService $bookings,
+        private SellerPayoutService $payouts,
     ) {}
 
     public function list(User $user, int $gymId, ?int $branchId, ?string $type, int $perPage)
@@ -402,7 +405,7 @@ class OwnerRequestService
 
     /**
      * A booking-style sale: with the buyer's code, reception takes the cash (the platform fee leaves
-     * the package); once the buyer approved and the plan moved, confirming marks the seller paid.
+     * the package); once the buyer approved and the plan moved, confirming says the seller was paid.
      */
     private function confirmResale(SubscriptionSale $sale, GymRequest $request, User $user, ?string $code): string
     {
@@ -413,7 +416,7 @@ class OwnerRequestService
         return match ($sale->status) {
             SubscriptionSaleStatusEnum::RESERVED => $this->confirmBooking($sale->booking, $request, $user, $code),
             SubscriptionSaleStatusEnum::PAID     => throw new BusinessException(__('Waiting for the buyer to approve the amount.')),
-            default => __('Seller paid EGP :amount — sale closed.', ['amount' => $this->sales->markSellerPaid($sale, $user)]),
+            default => __('EGP :amount handed to the seller — waiting for them to confirm.', ['amount' => $this->payouts->markPaid($sale, $user)]),
         };
     }
 
