@@ -88,6 +88,7 @@ Route::group(
             // Bookings across all gyms
             Route::get('bookings', [BookingController::class, 'index'])->name('bookings.index');
             Route::get('bookings/{booking}', [BookingController::class, 'show'])->name('bookings.show')->whereNumber('booking');
+            Route::post('bookings/{booking}/dispute', [BookingController::class, 'settleDispute'])->name('bookings.dispute')->whereNumber('booking');
             // Plans: subscriptions, freezes, resales (read-only, except settling a seller's payout)
             Route::get('plans/subscriptions', [\App\Http\Controllers\Dashboard\PlanController::class, 'subscriptions'])->name('plans.subscriptions');
             Route::get('plans/freezes', [\App\Http\Controllers\Dashboard\PlanController::class, 'freezes'])->name('plans.freezes');

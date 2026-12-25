@@ -41,7 +41,7 @@ return [
         '/trainee/marketing', '/gym/{gymId}', '/my-reviews', '/owner/home', '/owner/requests',
         '/owner/requests/{id}/freeze', '/owner/requests/{id}/unfreeze', '/owner/requests/{id}/sale', '/owner/reception', '/owner/package',
         '/owner/ledger', '/owner/gyms/{gymId}/review', '/owner/switches', '/owner/offer', '/owner/marketing',
-        '/owner/ratings', '/owner/more', '/owner/payouts', '/notifications', '/owner/notifications',
+        '/owner/ratings', '/owner/more', '/owner/payouts', '/support/{id}', '/notifications', '/owner/notifications',
     ],
 
     'types' => [
@@ -60,6 +60,10 @@ return [
         'cash_approval_reminder'       => ['to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/bookings'],
         'cash_approved'                => ['to' => 'gym', 'prio' => 'low', 'push' => false, 'perm' => 'confirm_entry_cash', 'link' => '/owner/reception'],
         'cash_disputed'                => ['to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_entry_cash', 'link' => '/owner/reception'],
+        'dispute_resolved_paid_trainee' => ['type' => 'dispute_resolved', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/past-bookings'],
+        'dispute_resolved_unpaid_trainee' => ['type' => 'dispute_resolved', 'to' => 'trainee', 'prio' => 'high', 'link' => '/trainee/past-bookings'],
+        'dispute_resolved_paid_gym' => ['type' => 'dispute_resolved', 'to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_entry_cash', 'link' => '/owner/reception'],
+        'dispute_resolved_unpaid_gym' => ['type' => 'dispute_resolved', 'to' => 'gym', 'prio' => 'high', 'perm' => 'confirm_entry_cash', 'link' => '/owner/reception'],
         'rate_visit'                   => ['to' => 'trainee', 'prio' => 'low', 'link' => '/trainee/bookings'],
 
         // ── 3. Negotiation ───────────────────────────────────────────────────────
@@ -155,7 +159,7 @@ return [
         'staff_removed'                => ['to' => 'user', 'prio' => 'normal', 'link' => null],
 
         // ── Support (not in the catalogue, kept from before) ─────────────────────
-        'ticket_replied'               => ['to' => 'user', 'prio' => 'normal', 'link' => null],
+        'ticket_replied'               => ['to' => 'user', 'prio' => 'normal', 'link' => '/support/{id}'],
 
         // ── 12. Admin dashboard queue ────────────────────────────────────────────
         'admin.gym_submitted'          => ['type' => 'gym_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => 'Admin.gym_requests.show'],
@@ -173,6 +177,7 @@ return [
         'admin.offer_submitted_transfer' => ['type' => 'offer_submitted', 'to' => 'admin', 'prio' => 'high', 'sla' => 4, 'route' => 'Admin.marketing_ads.index'],
         'admin.ad_reported'            => ['type' => 'ad_reported', 'to' => 'admin', 'prio' => 'normal', 'sla' => 48, 'route' => 'Admin.marketing_ads.index'],
         'admin.review_low'             => ['type' => 'review_low', 'to' => 'admin', 'prio' => 'low', 'sla' => null, 'route' => 'Admin.gym_requests.show'],
+        'admin.support_message'        => ['type' => 'support_message', 'to' => 'admin', 'prio' => 'normal', 'sla' => 24, 'route' => 'Admin.tickets.index'],
         'admin.account_deleted'        => ['type' => 'account_deleted', 'to' => 'admin', 'prio' => 'high', 'sla' => 24, 'route' => 'Admin.finance.wallets'],
     ],
 ];

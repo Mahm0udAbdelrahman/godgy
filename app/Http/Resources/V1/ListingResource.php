@@ -50,6 +50,7 @@ class ListingResource extends JsonResource
             'payout'          => $mine && $this->payoutStatus() ? [
                 'status'      => $this->payoutStatus()->value,
                 'amount'      => $agreed - $sellerFee,
+                'received_amount' => $this->payout_received_amount,
                 'paid_at'     => F::timestamp($this->seller_paid_at),
                 'disputed_at' => $this->payoutStatus() === SellerPayoutStatusEnum::DISPUTED ? F::timestamp($this->payout_disputed_at) : null,
             ] : null,

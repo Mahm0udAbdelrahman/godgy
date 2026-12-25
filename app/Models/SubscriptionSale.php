@@ -14,7 +14,7 @@ class SubscriptionSale extends Model
         'seller_fee', 'buyer_fee', 'platform_fee',
         'visit_code', 'visit_used_at', 'gym_confirmed_at', 'buyer_confirmed_at', 'seller_confirmed_at', 'status',
         'seller_paid_at', 'transferred_at',
-        'payout_disputed_at', 'payout_dispute_reason', 'payout_resolved_at', 'payout_resolved_by',
+        'payout_disputed_at', 'payout_dispute_reason', 'payout_received_amount', 'payout_resolved_at', 'payout_resolved_by',
     ];
 
     protected $casts = [
@@ -100,6 +100,12 @@ class SubscriptionSale extends Model
     public function scopePayoutDisputed($query)
     {
         return $query->payoutOpen()->whereNotNull('payout_disputed_at')->whereNull('payout_resolved_at');
+    }
+
+    /** What the gym still owes the seller: their money less the part they said they got. */
+    public function sellerOwed(): float
+    {
+        return max(0, round($this->sellerNet() - (float) $this->payout_received_amount, 2));
     }
 
     /** Amount the buyer pays in cash: agreed price + buyer fee. */

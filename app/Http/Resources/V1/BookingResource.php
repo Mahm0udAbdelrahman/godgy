@@ -49,6 +49,8 @@ class BookingResource extends JsonResource
             'booked_at'           => F::timestamp($this->created_at),
             'checked_in_at'       => F::timestamp($this->checked_in_at),
             'cash_confirmed_at'   => F::timestamp($this->cash_confirmed_at),
+            // an admin settled the disputed amount: what was really paid (0 = nothing, the booking is cancelled)
+            'settled_amount'      => $this->dispute_settled_amount,
             'is_reviewed'         => $this->relationLoaded('review') ? (bool) $this->review : $this->review()->exists(),
         ];
     }

@@ -6,6 +6,7 @@ use App\Enums\BookingStatusEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Gym;
+use App\Services\CashPaymentService;
 use App\Traits\HasResourcePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -13,6 +14,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * Admin view of every gym's bookings: who booked, which service and window, and how it went.
+ * Read-only, except settling an amount the trainee disputed.
  */
 class BookingController extends Controller implements HasMiddleware
 {
@@ -59,7 +61,7 @@ class BookingController extends Controller implements HasMiddleware
         $booking->load([
             'trainee', 'gym.owner', 'branch', 'gymService.service', 'gymOffer', 'subscription',
             'payments' => fn ($q) => $q->with('receiver')->latest('id'),
-            'review',
+            'review', 'sale',
         ]);
 
         // The trainee's other bookings at the same gym
@@ -72,5 +74,16 @@ class BookingController extends Controller implements HasMiddleware
             ->get();
 
         return view('dashboard.pages.bookings.show', compact('booking', 'history'));
+    }
+
+    /**
+     * Settle a disputed amount with what the trainee really paid; 0 cancels the booking.
+     */
+    public function settleDispute(Request $request, Booking $booking, CashPaymentService $payments)
+    {
+        $data = $request->validate(['amount' => 'required|integer|min:0|max:1000000']);
+        $payments->settleDispute($booking, $request->user(), (int) $data['amount']);
+
+        return $this->done((int) $data['amount'] > 0 ? __('Dispute settled — both sides were told.') : __('Booking cancelled — both sides were told.'));
     }
 }

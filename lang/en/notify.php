@@ -20,6 +20,10 @@ return [
     'cash_approval_reminder'       => ['title' => 'Still waiting for your OK', 'body' => "Approve the EGP :amount you paid at :gym — or tell us if it's wrong."],
     'cash_approved'                => ['title' => 'Amount approved', 'body' => ':trainee approved EGP :amount — operation closed.'],
     'cash_disputed'                => ['title' => 'Amount disputed', 'body' => ':trainee disputed the EGP :amount for this visit.:reason The GODGY team will contact you.'],
+    'dispute_resolved_paid_trainee' => ['title' => 'Your report is closed', 'body' => 'We reviewed your booking at :gym: the amount is EGP :amount. Contact support if that\'s wrong.'],
+    'dispute_resolved_unpaid_trainee' => ['title' => 'Your report is closed', 'body' => 'We reviewed your booking at :gym: no payment was recorded and the booking is cancelled. Contact support if that\'s wrong.'],
+    'dispute_resolved_paid_gym' => ['title' => 'Dispute closed', 'body' => 'The GODGY team reviewed :trainee\'s booking: EGP :amount was paid, and EGP :commission commission was taken from your package.'],
+    'dispute_resolved_unpaid_gym' => ['title' => 'Dispute closed', 'body' => 'The GODGY team reviewed :trainee\'s booking: no cash was paid. It is cancelled with no commission.'],
     'rate_visit'                   => ['title' => 'How was :gym?', 'body' => "Rate today's visit — it takes 10 seconds and only the gym sees it."],
 
     // 3. Negotiation
@@ -68,11 +72,11 @@ return [
     'resale_payout_confirm'                => ['title' => 'Did you get your money?', 'body' => ':gym says it handed you EGP :seller_net for your :plan. Open the app and confirm, or tell us you didn\'t get it.'],
     'resale_payout_reminder'               => ['title' => 'Did you get your EGP :seller_net?', 'body' => 'Your sale at :gym stays open until you confirm you got the money, or tell us you didn\'t.'],
     'resale_payout_received'               => ['title' => 'The seller confirmed', 'body' => ':seller confirmed they got EGP :seller_net. The sale is closed.'],
-    'resale_payout_disputed'               => ['title' => 'The seller says they weren\'t paid', 'body' => ':seller says they didn\'t get the EGP :seller_net.:reason The GODGY team will contact you.'],
+    'resale_payout_disputed'               => ['title' => 'The seller says they weren\'t paid', 'body' => ':seller says they didn\'t get the EGP :seller_net.:got:reason The GODGY team will contact you.'],
     'resale_payout_settled_paid_seller'    => ['title' => 'Your sale is closed', 'body' => 'We checked with :gym: your EGP :seller_net was handed over. Contact support if that\'s wrong.'],
     'resale_payout_settled_paid_gym'       => ['title' => 'Payout settled', 'body' => 'The GODGY team settled the EGP :seller_net payout to :seller as paid. The sale is closed.'],
-    'resale_payout_settled_unpaid_seller'  => ['title' => 'Collect your money', 'body' => ':gym still has to hand you EGP :seller_net. We\'ll ask you to confirm once it does.'],
-    'resale_payout_settled_unpaid_gym'     => ['title' => 'Pay the seller', 'body' => 'The GODGY team found that :seller wasn\'t paid. Hand them EGP :seller_net, then mark it in Seller payouts.'],
+    'resale_payout_settled_unpaid_seller'  => ['title' => 'Collect your money', 'body' => ':gym still has to hand you EGP :owed. We\'ll ask you to confirm once it does.'],
+    'resale_payout_settled_unpaid_gym'     => ['title' => 'Pay the seller', 'body' => 'The GODGY team found that :seller wasn\'t paid. Hand them EGP :owed, then mark it in Seller payouts.'],
     'resale_fee_recorded'          => ['title' => 'Sale recorded', 'body' => 'Sale complete — EGP :share taken from your package.'],
     'resale_cancelled_buyer'       => ['title' => 'Sale cancelled', 'body' => 'The sale of :plan at :gym was cancelled at the gym.'],
     'resale_cancelled_seller'      => ['title' => 'Sale cancelled', 'body' => 'The sale of your :plan at :gym was cancelled at the gym. Your plan is back on the market.'],
@@ -112,7 +116,7 @@ return [
     'welcome_owner'                => ['title' => 'Welcome to GODGY', 'body' => 'Next step: add your gym — services, prices and photos — and send it for review.'],
     'staff_permissions_changed'    => ['title' => 'Your access changed', 'body' => ':owner changed what you can do at :gym.'],
     'staff_removed'                => ['title' => 'Removed from :gym', 'body' => 'You no longer work on :gym in GODGY.'],
-    'ticket_replied'               => ['title' => 'Support replied', 'body' => 'Your ticket got a reply: :subject'],
+    'ticket_replied'               => ['title' => 'Support replied', 'body' => 'New reply to your message: :subject'],
 
     // 12. Admin dashboard queue
     'admin' => [
@@ -124,13 +128,14 @@ return [
         'balance_empty'         => ['title' => "Gym can't take bookings", 'body' => ':gym ran out of balance at :time (EGP :balance).'],
         'cash_disputed'         => ['title' => 'Dispute to review', 'body' => 'Booking #:booking at :gym — EGP :amount, commission EGP :commission returned to the package.:reason'],
         'resale_cancelled'      => ['title' => 'Sale cancelled after payment', 'body' => 'Sale #:sale of :plan at :gym was cancelled at step :step — check :buyer was refunded.'],
-        'resale_payout_disputed'=> ['title' => 'Seller not paid', 'body' => 'Sale #:sale at :gym: :seller says they didn\'t get the EGP :seller_net. :state:reason'],
+        'resale_payout_disputed'=> ['title' => 'Seller not paid', 'body' => 'Sale #:sale at :gym: :seller says they didn\'t get the EGP :seller_net. :state:got:reason'],
         'resale_payout_late'    => ['title' => 'Seller payout still open', 'body' => 'Sale #:sale at :gym, EGP :seller_net for :seller: :state.'],
         'ad_submitted'          => ['title' => 'Ad to review', 'body' => '":title" by :author — :days days, EGP :fee.'],
         'ad_submitted_transfer' => ['title' => 'Ad to review', 'body' => '":title" by :author — :days days, EGP :fee (manual transfer ref :reference — verify).'],
         'offer_submitted_transfer' => ['title' => 'Offers to review', 'body' => ':gym — :count offers, :days days, EGP :fee by :method (ref :reference — verify).'],
         'ad_reported'           => ['title' => 'Ad reported', 'body' => '":title" reported: ":reason". :count reports so far.'],
         'review_low'            => ['title' => 'Low rating', 'body' => ':gym got 1★:comment — average :average.'],
+        'support_message'       => ['title' => 'New support message', 'body' => ':name — :subject: ":message"'],
         'account_deleted'       => ['title' => 'Owner deleted their account', 'body' => ':owner (:gym) — balance EGP :balance, :plans active plans, :bookings bookings. Needs handling.'],
     ],
 
@@ -139,6 +144,6 @@ return [
         'gym_submitted' => 'Gym review', 'gym_resubmitted' => 'Gym re-submitted', 'gym_closed' => 'Gym closed',
         'topup_requested' => 'Top-ups', 'balance_low' => 'Low balance', 'balance_empty' => 'Balance empty',
         'cash_disputed' => 'Disputes', 'resale_cancelled' => 'Cancelled sales', 'resale_payout_disputed' => 'Seller not paid', 'resale_payout_late' => 'Late seller payouts', 'ad_submitted' => 'Ads to review',
-        'offer_submitted' => 'Offers to review', 'ad_reported' => 'Reported ads', 'review_low' => 'Low ratings', 'account_deleted' => 'Deleted accounts',
+        'offer_submitted' => 'Offers to review', 'ad_reported' => 'Reported ads', 'review_low' => 'Low ratings', 'account_deleted' => 'Deleted accounts', 'support_message' => 'Support messages',
     ],
 ];

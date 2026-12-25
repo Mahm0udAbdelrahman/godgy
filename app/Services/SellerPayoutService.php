@@ -53,7 +53,7 @@ class SellerPayoutService
             Notifier::handled(['resale_payout_disputed', 'resale_payout_late'], $sale, $by);
             Notifier::users($sale->seller, 'resale_payout_confirm', $this->params($sale), $this->opts($sale));
 
-            return (int) round($sale->sellerNet());
+            return (int) round($sale->sellerOwed());
         });
     }
 
@@ -87,13 +87,13 @@ class SellerPayoutService
 
     /**
      * "I didn't get it", after the gym said it paid or while it hasn't: the gym and the admin hear
-     * about it; the sale stays open.
+     * about it; the sale stays open. $received: the part they did get, when they got less.
      */
-    public function report(User $seller, SubscriptionSale $sale, ?string $reason): SubscriptionSale
+    public function report(User $seller, SubscriptionSale $sale, ?string $reason, ?int $received = null): SubscriptionSale
     {
         $this->assertSeller($seller, $sale);
 
-        return DB::transaction(function () use ($sale, $reason) {
+        return DB::transaction(function () use ($sale, $reason, $received) {
             $sale   = $this->lock($sale);
             $status = $sale->payoutStatus();
             if ($status === Payout::DISPUTED) {
@@ -106,11 +106,19 @@ class SellerPayoutService
                 throw new BusinessException(__('You already confirmed you received your money.'));
             }
 
+            if ($received !== null && $received >= (int) round($sale->sellerNet())) {
+                throw BusinessException::field('received_amount', __("That's your full amount. If you got it, confirm it instead."));
+            }
+
             $reason = trim((string) $reason) ?: null;
-            $sale->update(['payout_disputed_at' => now(), 'payout_dispute_reason' => $reason,
+            // an amount said earlier stays when this report gives none
+            $sale->update(['payout_received_amount' => $received ?? $sale->payout_received_amount,
+                'payout_disputed_at' => now(), 'payout_dispute_reason' => $reason,
                 'payout_resolved_at' => null, 'payout_resolved_by' => null]);
 
-            $params = $this->params($sale) + ['reason' => Notifier::reason($reason), 'state' => $sale->seller_paid_at
+            $params = $this->params($sale) + ['reason' => Notifier::reason($reason), 'got' => $sale->payout_received_amount
+                ? ['ar' => ' استلم ' . $sale->payout_received_amount . ' ج.م بس.', 'en' => ' They got only EGP ' . $sale->payout_received_amount . '.']
+                : ['ar' => '', 'en' => ''], 'state' => $sale->seller_paid_at
                 ? ['ar' => 'الجيم بيقول إنه سلّمها.', 'en' => 'The gym says it handed it over.']
                 : ['ar' => 'الجيم لسه ما قالش إنه سلّمها.', 'en' => "The gym hasn't marked it as handed over."]];
             Notifier::handled('resale_payout_late', $sale);
@@ -173,6 +181,8 @@ class SellerPayoutService
             'buyer_name'     => (string) $s->buyer?->name,
             'plan_summary'   => $s->subscription->type->label() . ' · ' . $s->subscription->tier->label(),
             'amount'         => (int) round($s->sellerNet()),
+            // the part the seller said they got
+            'received_amount' => $s->payout_received_amount,
             'sold_at'        => F::timestamp($s->transferred_at),
             'paid_at'        => F::timestamp($s->seller_paid_at),
             'disputed_at'    => $s->payoutStatus() === Payout::DISPUTED ? F::timestamp($s->payout_disputed_at) : null,
@@ -231,6 +241,7 @@ class SellerPayoutService
             'plan'       => Notifier::label('enums.' . $sale->subscription->type->value),
             'gym'        => Notifier::name($sale->gym),
             'seller_net' => (int) round($sale->sellerNet()),
+            'owed'       => (int) round($sale->sellerOwed()),
         ];
     }
 

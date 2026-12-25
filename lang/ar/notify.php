@@ -20,6 +20,10 @@ return [
     'cash_approval_reminder'       => ['title' => 'لسه مستنيين موافقتك', 'body' => 'وافق على الـ :amount ج.م اللي دفعتها في :gym — أو قولنا لو المبلغ غلط.'],
     'cash_approved'                => ['title' => 'المتدرب وافق', 'body' => ':trainee وافق على :amount ج.م — العملية اتقفلت.'],
     'cash_disputed'                => ['title' => 'المتدرب اعترض على المبلغ', 'body' => ':trainee اعترض على الـ :amount ج.م للزيارة دي.:reason فريق GODGY هيتواصل معاك.'],
+    'dispute_resolved_paid_trainee' => ['title' => 'البلاغ اتقفل', 'body' => 'راجعنا زيارتك في :gym والمبلغ المسجّل :amount ج.م. لو ده مش صح كلّم الدعم.'],
+    'dispute_resolved_unpaid_trainee' => ['title' => 'البلاغ اتقفل', 'body' => 'راجعنا حجزك في :gym: ما اتسجّلش أي دفع، والحجز اتلغى. لو ده مش صح كلّم الدعم.'],
+    'dispute_resolved_paid_gym' => ['title' => 'النزاع اتقفل', 'body' => 'فريق GODGY راجع حجز :trainee: المبلغ :amount ج.م، والعمولة :commission ج.م اتخصمت من الباقة.'],
+    'dispute_resolved_unpaid_gym' => ['title' => 'النزاع اتقفل', 'body' => 'فريق GODGY راجع حجز :trainee: ما اتدفعش كاش، والحجز اتلغى من غير عمولة.'],
     'rate_visit'                   => ['title' => 'إيه رأيك في :gym؟', 'body' => 'قيّم زيارة النهارده — هتاخد 10 ثواني والجيم بس اللي هيشوفها.'],
 
     // 3. التفاوض
@@ -68,11 +72,11 @@ return [
     'resale_payout_confirm'                => ['title' => 'استلمت فلوسك؟', 'body' => ':gym بيقول إنه سلّمك :seller_net ج.م بتوع اشتراكك (:plan). افتح التطبيق وأكد إنك استلمت، أو قولنا لو ما استلمتش.'],
     'resale_payout_reminder'               => ['title' => 'استلمت الـ :seller_net ج.م؟', 'body' => 'البيع في :gym مش هيتقفل غير لما تأكد إنك استلمت فلوسك، أو تقولنا إنك ما استلمتش.'],
     'resale_payout_received'               => ['title' => 'البائع أكد الاستلام', 'body' => ':seller أكد إنه استلم :seller_net ج.م — البيع اتقفل.'],
-    'resale_payout_disputed'               => ['title' => 'البائع بيقول ما استلمش', 'body' => ':seller بيقول إنه ما استلمش الـ :seller_net ج.م.:reason فريق GODGY هيتواصل معاكم.'],
+    'resale_payout_disputed'               => ['title' => 'البائع بيقول ما استلمش', 'body' => ':seller بيقول إنه ما استلمش الـ :seller_net ج.م.:got:reason فريق GODGY هيتواصل معاكم.'],
     'resale_payout_settled_paid_seller'    => ['title' => 'البيع اتقفل', 'body' => 'راجعنا مع :gym والـ :seller_net ج.م اتسلّمت. لو ده مش صح كلّم الدعم.'],
     'resale_payout_settled_paid_gym'       => ['title' => 'المستحق اتقفل', 'body' => 'فريق GODGY قفل مستحق :seller (:seller_net ج.م) على إنه اتسلّم.'],
-    'resale_payout_settled_unpaid_seller'  => ['title' => 'استلم فلوسك', 'body' => 'لسه ليك :seller_net ج.م عند :gym. أول ما يسلّمهم هنسألك تأكد.'],
-    'resale_payout_settled_unpaid_gym'     => ['title' => 'سلّم البائع فلوسه', 'body' => 'فريق GODGY راجع ولقى إن :seller ما استلمش. سلّمه :seller_net ج.م وبعدين علّمها في مستحقات البائعين.'],
+    'resale_payout_settled_unpaid_seller'  => ['title' => 'استلم فلوسك', 'body' => 'لسه ليك :owed ج.م عند :gym. أول ما يسلّمهم هنسألك تأكد.'],
+    'resale_payout_settled_unpaid_gym'     => ['title' => 'سلّم البائع فلوسه', 'body' => 'فريق GODGY راجع ولقى إن :seller ما استلمش. سلّمه :owed ج.م وبعدين علّمها في مستحقات البائعين.'],
     'resale_fee_recorded'          => ['title' => 'عملية بيع', 'body' => 'البيع خلص — اتخصم :share ج.م من باقتك.'],
     'resale_cancelled_buyer'       => ['title' => 'البيع اتلغى', 'body' => 'بيع :plan في :gym اتلغى من الجيم.'],
     'resale_cancelled_seller'      => ['title' => 'البيع اتلغى', 'body' => 'بيع :plan بتاعك في :gym اتلغى من الجيم. اشتراكك رجع معروض تاني.'],
@@ -112,7 +116,7 @@ return [
     'welcome_owner'                => ['title' => 'أهلاً بيك في GODGY', 'body' => 'الخطوة الجاية: ضيف جيمك — الخدمات والأسعار والصور — وابعته للمراجعة.'],
     'staff_permissions_changed'    => ['title' => 'صلاحياتك اتغيرت', 'body' => ':owner غيّر اللي تقدر تعمله في :gym.'],
     'staff_removed'                => ['title' => 'اتشلت من فريق :gym', 'body' => 'إنت مبقتش بتشتغل على :gym في GODGY.'],
-    'ticket_replied'               => ['title' => 'الدعم رد عليك', 'body' => 'تذكرتك اترد عليها: :subject'],
+    'ticket_replied'               => ['title' => 'الدعم رد عليك', 'body' => 'رد على رسالتك: :subject'],
 
     // 12. قائمة شغل الإدارة
     'admin' => [
@@ -124,13 +128,14 @@ return [
         'balance_empty'         => ['title' => 'جيم وقف الحجز', 'body' => 'رصيد :gym خلص الساعة :time (:balance ج.م).'],
         'cash_disputed'         => ['title' => 'نزاع محتاج مراجعة', 'body' => 'حجز رقم :booking في :gym — :amount ج.م، عمولة :commission ج.م رجعت للباقة.:reason'],
         'resale_cancelled'      => ['title' => 'بيع اتلغى بعد الدفع', 'body' => 'بيع رقم :sale لـ :plan في :gym اتلغى عند خطوة :step — اتأكد إن :buyer رجعله فلوسه.'],
-        'resale_payout_disputed'=> ['title' => 'بائع ما استلمش فلوسه', 'body' => 'بيع رقم :sale في :gym: ‏:seller بيقول إنه ما استلمش الـ :seller_net ج.م. ‏:state:reason'],
+        'resale_payout_disputed'=> ['title' => 'بائع ما استلمش فلوسه', 'body' => 'بيع رقم :sale في :gym: ‏:seller بيقول إنه ما استلمش الـ :seller_net ج.م. ‏:state:got:reason'],
         'resale_payout_late'    => ['title' => 'مستحق بائع لسه مفتوح', 'body' => 'بيع رقم :sale في :gym، ‏:seller_net ج.م لـ :seller: ‏:state.'],
         'ad_submitted'          => ['title' => 'إعلان مستني المراجعة', 'body' => '":title" من :author — :days يوم، :fee ج.م.'],
         'ad_submitted_transfer' => ['title' => 'إعلان مستني المراجعة', 'body' => '":title" من :author — :days يوم، :fee ج.م (تحويل يدوي رقم :reference — اتأكد منه).'],
         'offer_submitted_transfer' => ['title' => 'عروض مستنية المراجعة', 'body' => ':gym — :count عروض، :days يوم، :fee ج.م بـ:method (رقم التحويل :reference — اتأكد منه).'],
         'ad_reported'           => ['title' => 'إعلان عليه بلاغ', 'body' => '":title" عليه بلاغ: ":reason". :count بلاغ لحد دلوقتي.'],
         'review_low'            => ['title' => 'تقييم ضعيف', 'body' => ':gym خد نجمة واحدة:comment — المتوسط :average.'],
+        'support_message'       => ['title' => 'رسالة دعم جديدة', 'body' => ':name — :subject: ":message"'],
         'account_deleted'       => ['title' => 'مالك جيم مسح حسابه', 'body' => ':owner (:gym) — رصيد :balance ج.م، :plans اشتراك شغال، :bookings حجز. محتاج متابعة.'],
     ],
 
@@ -139,6 +144,6 @@ return [
         'gym_submitted' => 'مراجعة جيم', 'gym_resubmitted' => 'جيم اتبعت تاني', 'gym_closed' => 'جيم قفل',
         'topup_requested' => 'طلبات الشحن', 'balance_low' => 'رصيد قليل', 'balance_empty' => 'رصيد خلص',
         'cash_disputed' => 'النزاعات', 'resale_cancelled' => 'بيع اتلغى', 'resale_payout_disputed' => 'بائع ما استلمش', 'resale_payout_late' => 'مستحقات متأخرة', 'ad_submitted' => 'إعلانات للمراجعة',
-        'offer_submitted' => 'عروض للمراجعة', 'ad_reported' => 'إعلانات عليها بلاغ', 'review_low' => 'تقييمات ضعيفة', 'account_deleted' => 'حسابات اتمسحت',
+        'offer_submitted' => 'عروض للمراجعة', 'ad_reported' => 'إعلانات عليها بلاغ', 'review_low' => 'تقييمات ضعيفة', 'account_deleted' => 'حسابات اتمسحت', 'support_message' => 'رسائل الدعم',
     ],
 ];

@@ -96,6 +96,16 @@ class DashboardPagesTest extends TestCase
             ->assertSee('Paid twice')->assertSee($trainee->name)->assertSee($disputed->gym->name_ar);
 
         $this->actingAs($trainee)->get('/admin/bookings')->assertForbidden();
+
+        // the disputed amount is settled here, once
+        $url = "/admin/bookings/{$disputed->id}";
+        $this->actingAs($admin)->get($url)->assertSee(route('Admin.bookings.dispute', $disputed), false);
+        $this->actingAs($trainee)->postJson("$url/dispute", ['amount' => 100])->assertForbidden();
+        $this->actingAs($admin)->postJson("$url/dispute", ['amount' => -5])->assertStatus(422);
+        $this->actingAs($admin)->post("$url/dispute", ['amount' => 100])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('completed', $disputed->fresh()->status->value);
+        $this->actingAs($admin)->get($url)->assertOk()->assertSee(egp(100))->assertDontSee('id="settle-title"', false);
+        $this->actingAs($admin)->postJson("$url/dispute?amount=0")->assertStatus(409);
     }
 
     public function test_admin_creates_owner_with_gym_and_adds_another_gym(): void

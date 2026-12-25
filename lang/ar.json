@@ -991,5 +991,21 @@
     "This plan is no longer on the market.": "الاشتراك ده مبقاش معروض للبيع.",
     "Trial visit — :seller's plan": "زيارة تجربة — اشتراك :seller",
     "Trial visit": "زيارة تجربة",
-    "Trial visit confirmed — enjoy the workout.": "تم تأكيد زيارة التجربة — تمرين موفق."
+    "Trial visit confirmed — enjoy the workout.": "تم تأكيد زيارة التجربة — تمرين موفق.",
+    "This dispute was already settled.": "النزاع ده اتقفل قبل كده.",
+    "A resale is settled with its full total (EGP :amount) or as not paid.": "بيع الاشتراك بيتقفل بالمبلغ كامل (:amount ج.م) أو على إنه ما اتدفعش.",
+    "Dispute settled — both sides were told.": "النزاع اتقفل — الطرفين اتبلّغوا.",
+    "Booking cancelled — both sides were told.": "الحجز اتلغى — الطرفين اتبلّغوا.",
+    "Settle the dispute": "إنهاء النزاع",
+    "Check with the trainee and the gym first. The booking closes with the amount really paid, the commission is taken on it, and both sides are told.": "راجع مع المتدرب والجيم الأول. الحجز بيتقفل بالمبلغ اللي اتدفع فعلاً، والعمولة بتتخصم عليه، والطرفين بيتبلّغوا.",
+    "Amount really paid (EGP)": "المبلغ اللي اتدفع فعلاً (ج.م)",
+    "Close with this amount": "إقفال بالمبلغ ده",
+    "A resale is paid in full or not at all.": "بيع الاشتراك يا إما بيتدفع كامل يا إما لأ.",
+    "Cancel this booking as not paid? A plan bought with it will not start.": "تلغي الحجز على إنه ما اتدفعش؟ لو فيه اشتراك متشتري بيه مش هيبدأ.",
+    "Nothing was paid": "ما اتدفعش حاجة",
+    "Couldn’t settle the dispute. Try again.": "ما قدرناش نقفل النزاع. جرّب تاني.",
+    "Dispute settled at": "وقت إنهاء النزاع",
+    "Settled amount": "المبلغ النهائي",
+    "That's your full amount. If you got it, confirm it instead.": "ده المبلغ كامل. لو استلمته، أكد الاستلام.",
+    "Got :got of :net — :owed left": "استلم :got من :net — فاضل :owed"
 }
